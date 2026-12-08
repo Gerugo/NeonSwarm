@@ -2139,13 +2139,18 @@
     const isEn = lang === 'en';
     const labels = {
       main: { es: 'Arma Principal', en: 'Primary Weapon', color: '#00f0ff' },
+      blast: { es: 'Núcleo Explosivo', en: 'Explosive Core', color: '#ffaa22' },
       evo_hyper_beam: { es: 'Cañón Hiper-Haz', en: 'Hyper-Beam', color: '#ffd166' },
       evo_cluster_rain: { es: 'Lluvia de Racimo', en: 'Cluster Rain', color: '#ffaa22' },
       orbitals: { es: 'Orbes Orbitales', en: 'Orbital Orbs', color: '#c06cff' },
       evo_tesla_ring: { es: 'Anillo Tesla', en: 'Tesla Ring', color: '#ffd166' },
       drone: { es: 'Dron Escolta', en: 'Escort Drone', color: '#38f8d4' },
+      evo_cryo_aegis: { es: 'Escudo Criogénico', en: 'Cryo-Aegis Drone', color: '#7ef3ff' },
       evo_singularity: { es: 'Vórtice Singularidad', en: 'Singularity', color: '#d896ff' },
       ultimates: { es: 'Habilidades Ultimate', en: 'Ultimates', color: '#ff9e2c' },
+      ult_nova: { es: 'Pulso Nova', en: 'Nova Pulse', color: '#22e8ff' },
+      ult_storm: { es: 'Tormenta de Rayos', en: 'Lightning Storm', color: '#c06cff' },
+      ult_beam: { es: 'Rayo Solar', en: 'Solar Beam', color: '#ff9e2c' },
       planets: { es: 'Sobrecarga Planetaria', en: 'Planet Overload', color: '#2ef2a6' },
       fleet: { es: 'Flota Escolta', en: 'Escort Fleet', color: '#60a5fa' },
       defenses: { es: 'Defensas Colonia', en: 'Colony Defenses', color: '#f472b6' }

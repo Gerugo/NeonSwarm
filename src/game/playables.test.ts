@@ -142,6 +142,28 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.ok(engineSrc.includes('if (IN_YT_PLAYABLES) return;'), 'localStorage write must be disabled in YT');
   assert.ok(engineSrc.includes('!cloudCanWrite'), 'saveCloud must guard against writes before loadData settles');
   assert.ok(engineSrc.includes('setSystemPaused(true)'), 'onPause must freeze SoundFX cleanly');
+  assert.equal(engineSrc.includes("'planet_overload'"), false, 'Unmapped planet_overload key must not be used');
+
+  const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const logicBox: {globalThis?: Record<string, unknown>; NeonSwarmLogic?: {buildDamageReport: (log: Record<string, number>, lang: string) => Array<{id: string; label: string}>}} = {};
+  logicBox.globalThis = logicBox;
+  vm.runInNewContext(logicCode, logicBox);
+  const buildDamageReport = logicBox.NeonSwarmLogic!.buildDamageReport;
+
+  const esPlanets = buildDamageReport({planets: 100}, 'es');
+  const enPlanets = buildDamageReport({planets: 100}, 'en');
+  assert.equal(esPlanets[0].label, 'Sobrecarga Planetaria');
+  assert.equal(enPlanets[0].label, 'Planet Overload');
+
+  // Verify every literal damage source key used in engine.js maps to a localized label
+  const literalSources = [...engineSrc.matchAll(/damageEnemy\([^;]+?,\s*'([a-z0-9_]+)'\)/g)].map((m) => m[1]);
+  assert.ok(literalSources.length > 0);
+  for (const key of new Set(literalSources)) {
+    const [rowEs] = buildDamageReport({[key]: 100}, 'es');
+    const [rowEn] = buildDamageReport({[key]: 100}, 'en');
+    assert.notEqual(rowEs.label, key, `Missing ES damage label for key: ${key}`);
+    assert.notEqual(rowEn.label, key, `Missing EN damage label for key: ${key}`);
+  }
 });
 
 test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze, and error resilience', async () => {

@@ -5160,7 +5160,7 @@
             const dy = e.y - pl.y;
             const d = Math.hypot(dx, dy) || 1;
             if (d <= reach + e.radius) {
-              damageEnemy(e, Math.round(32 + stats.damage * 1.1), dx / d, dy / d, 130, false, true, 'planet_overload');
+              damageEnemy(e, Math.round(32 + stats.damage * 1.1), dx / d, dy / d, 130, false, true, 'planets');
             }
           }
         } else if (pl.type === 'cryo') {
@@ -5171,7 +5171,7 @@
             if (e.dead) continue;
             if (Math.hypot(e.x - pl.x, e.y - pl.y) <= reach + e.radius) {
               e.freezeTimer = Math.max(e.freezeTimer || 0, 3.0);
-              damageEnemy(e, Math.round(20 + stats.damage * 0.7), 0, 0, 30, false, true, 'planet_overload');
+              damageEnemy(e, Math.round(20 + stats.damage * 0.7), 0, 0, 30, false, true, 'planets');
             }
           }
         } else if (pl.type === 'ion') {
@@ -5188,7 +5188,7 @@
               maxLife: 0.34,
               color: '#2ef2a6'
             });
-            damageEnemy(t, Math.round(34 + stats.damage * 1.15), 0, 0, 80, false, true, 'planet_overload');
+            damageEnemy(t, Math.round(34 + stats.damage * 1.15), 0, 0, 80, false, true, 'planets');
             prevX = t.x;
             prevY = t.y;
           }
@@ -5203,7 +5203,7 @@
             const dy = pl.y - e.y;
             const d = Math.hypot(dx, dy) || 1;
             if (d <= reach + e.radius) {
-              damageEnemy(e, Math.round(28 + stats.damage * 0.95), dx / d, dy / d, 180, false, true, 'planet_overload');
+              damageEnemy(e, Math.round(28 + stats.damage * 0.95), dx / d, dy / d, 180, false, true, 'planets');
             }
           }
         }
