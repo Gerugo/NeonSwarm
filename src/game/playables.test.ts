@@ -1,0 +1,345 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const rootDir = process.cwd();
+const distDir = path.join(rootDir, 'dist');
+
+function createMockElement(tagName = 'div') {
+  const attrs: Record<string, string> = {};
+  const listeners: Record<string, Array<(e: unknown) => void>> = {};
+  const classSet = new Set<string>();
+  const mockCtx = new Proxy(
+    {
+      canvas: {width: 390, height: 693},
+      measureText: () => ({width: 24}),
+      createLinearGradient: () => ({addColorStop: () => {}}),
+      createRadialGradient: () => ({addColorStop: () => {}}),
+      createPattern: () => ({}),
+    },
+    {
+      get(target, prop) {
+        if (prop in target) return (target as Record<string | symbol, unknown>)[prop];
+        return () => {};
+      },
+    }
+  );
+  const el: Record<string, unknown> = {
+    tagName: tagName.toUpperCase(),
+    textContent: '',
+    innerHTML: '',
+    value: '',
+    disabled: false,
+    width: 390,
+    height: 693,
+    style: {},
+    dataset: {},
+    children: [],
+    classList: {
+      add: (...cls: string[]) => cls.forEach((c) => classSet.add(c)),
+      remove: (...cls: string[]) => cls.forEach((c) => classSet.delete(c)),
+      toggle: (c: string, force?: boolean) => {
+        if (force === undefined) {
+          if (classSet.has(c)) classSet.delete(c);
+          else classSet.add(c);
+        } else if (force) {
+          classSet.add(c);
+        } else {
+          classSet.delete(c);
+        }
+      },
+      contains: (c: string) => classSet.has(c),
+    },
+    setAttribute: (k: string, v: string) => {
+      attrs[k] = String(v);
+    },
+    getAttribute: (k: string) => attrs[k] ?? null,
+    addEventListener: (ev: string, fn: (e: unknown) => void) => {
+      listeners[ev] = listeners[ev] || [];
+      listeners[ev].push(fn);
+    },
+    removeEventListener: () => {},
+    appendChild: (child: unknown) => {
+      (el.children as unknown[]).push(child);
+      return child;
+    },
+    querySelector: () => createMockElement('span'),
+    querySelectorAll: () => [],
+    getBoundingClientRect: () => ({left: 0, top: 0, width: 390, height: 693, right: 390, bottom: 693}),
+    getContext: () => mockCtx,
+    setPointerCapture: () => {},
+    blur: () => {},
+    focus: () => {},
+  };
+  return el;
+}
+
+test('dist/ build satisfies YouTube Playables structure, CSP, URLs, copy, and size limits', () => {
+  assert.ok(fs.existsSync(distDir), 'Expected dist/ directory to exist (run npm run build first)');
+  const distFiles = fs.readdirSync(distDir);
+  assert.deepEqual(
+    distFiles.slice().sort(),
+    ['engine.js', 'index.html', 'logic.js', 'styles.css'],
+    'dist/ should contain only the 4 clean flat bundle files'
+  );
+
+  const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)];
+  assert.ok(scriptTags.length >= 3, 'Expected YouTube SDK script plus logic.js and engine.js');
+  assert.match(
+    scriptTags[0][1],
+    /src=["']https:\/\/www\.youtube\.com\/game_api\/v1["']/i,
+    'First <script> tag MUST load https://www.youtube.com/game_api/v1'
+  );
+
+  // Verify local asset references are relative
+  const linkTags = [...html.matchAll(/<link\b[^>]*href=["']([^"']+)["'][^>]*>/gi)];
+  for (const [, href] of linkTags) {
+    assert.ok(href.startsWith('./'), `Expected relative stylesheet href, got: ${href}`);
+  }
+  for (const [, attrs] of scriptTags.slice(1)) {
+    const srcMatch = attrs.match(/src=["']([^"']+)["']/i);
+    assert.ok(srcMatch, 'All game <script> tags should load external relative bundles');
+    assert.ok(srcMatch[1].startsWith('./'), `Expected relative script src, got: ${srcMatch[1]}`);
+  }
+
+  let totalBytes = 0;
+  for (const fileName of distFiles) {
+    const fullPath = path.join(distDir, fileName);
+    const stat = fs.statSync(fullPath);
+    totalBytes += stat.size;
+    assert.ok(
+      stat.size < 512 * 1024,
+      `${fileName} (${stat.size} bytes) must stay below 512 KiB individual file recommendation`
+    );
+
+    const content = fs.readFileSync(fullPath, 'utf8');
+    const urls = content.match(/https?:\/\/[^\s"'`)<>]+/gi) || [];
+    for (const url of urls) {
+      const allowed =
+        url.startsWith('https://www.youtube.com/game_api/v1') ||
+        url.startsWith('http://www.w3.org/2000/svg');
+      assert.ok(allowed, `Disallowed external URL found in ${fileName}: ${url}`);
+    }
+
+    assert.equal(/ogame/i.test(content), false, `Trademark "OGame" found in ${fileName}`);
+    assert.equal(/aistudio/i.test(content), false, `"aistudio" reference found in ${fileName}`);
+    assert.equal(/image_04b66f59|image_0ee2faf9/i.test(content), false, `Screenshot ref found in ${fileName}`);
+    assert.equal(/GEMINI_API_KEY/i.test(content), false, `GEMINI_API_KEY ref found in ${fileName}`);
+  }
+
+  assert.ok(totalBytes < 15 * 1024 * 1024, `Total bundle size ${totalBytes} exceeds 15 MiB limit`);
+});
+
+test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud guard, and localStorage isolation', () => {
+  const engineSrc = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
+  assert.equal(engineSrc.includes('assist.ultimateToUse'), false, 'Buggy assist.ultimateToUse must be removed');
+  assert.ok(engineSrc.includes('assist.triggerUltId'), 'Expected assist.triggerUltId to be wired');
+  assert.ok(engineSrc.includes("code === 'Escape' && empireModal.open"), 'Escape should close empireModal');
+  assert.ok(engineSrc.includes('if (IN_YT_PLAYABLES) return null;'), 'localStorage read must be disabled in YT');
+  assert.ok(engineSrc.includes('if (IN_YT_PLAYABLES) return;'), 'localStorage write must be disabled in YT');
+  assert.ok(engineSrc.includes('!cloudCanWrite'), 'saveCloud must guard against writes before loadData settles');
+  assert.ok(engineSrc.includes('setSystemPaused(true)'), 'onPause must freeze SoundFX cleanly');
+});
+
+test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze, and error resilience', async () => {
+  const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const engineCode = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
+
+  const events: string[] = [];
+  const hooks: {
+    onPause: (() => void) | null;
+    onResume: (() => void) | null;
+    onAudio: ((enabled: boolean) => void) | null;
+    resolveLoad: ((val: string) => void) | null;
+  } = {
+    onPause: null,
+    onResume: null,
+    onAudio: null,
+    resolveLoad: null,
+  };
+  let localStorageTouched = false;
+
+  let nextRafId = 1;
+  const rafQueue = new Map<number, (ts: number) => void>();
+  let nextTimerId = 1;
+  const timers = new Map<number, () => void>();
+  let audioSuspended = false;
+
+  const elementMap = new Map<string, Record<string, unknown>>();
+  const getEl = (id: string) => {
+    if (!elementMap.has(id)) elementMap.set(id, createMockElement(id.includes('canvas') ? 'canvas' : 'div'));
+    return elementMap.get(id)!;
+  };
+
+  class MockAudioContext {
+    sampleRate = 44100;
+    currentTime = 0;
+    state = 'running';
+    destination = {};
+    createDynamicsCompressor() {
+      return {threshold: {value: 0}, knee: {value: 0}, ratio: {value: 0}, attack: {value: 0}, release: {value: 0}, connect: () => {}};
+    }
+    createGain() {
+      return {gain: {value: 0, setValueAtTime: () => {}, setTargetAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, connect: () => {}};
+    }
+    createBiquadFilter() {
+      return {type: 'lowpass', frequency: {value: 0, setValueAtTime: () => {}, setTargetAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, Q: {value: 0}, connect: () => {}};
+    }
+    createBuffer() {
+      return {getChannelData: () => new Float32Array(100)};
+    }
+    createBufferSource() {
+      return {buffer: null, connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    createOscillator() {
+      return {type: 'sine', frequency: {setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    suspend() {
+      this.state = 'suspended';
+      audioSuspended = true;
+      return Promise.resolve();
+    }
+    resume() {
+      this.state = 'running';
+      audioSuspended = false;
+      return Promise.resolve();
+    }
+  }
+
+  const sandbox: Record<string, unknown> = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Promise,
+    TextEncoder,
+    URLSearchParams,
+    Error,
+    navigator: {language: 'es-ES'},
+    performance: {now: () => 1000},
+    localStorage: {
+      getItem: () => {
+        localStorageTouched = true;
+        return null;
+      },
+      setItem: () => {
+        localStorageTouched = true;
+      },
+    },
+    AudioContext: MockAudioContext,
+    document: {
+      hidden: false,
+      documentElement: {lang: 'es'},
+      body: createMockElement('body'),
+      activeElement: null,
+      getElementById: (id: string) => getEl(id),
+      querySelector: () => createMockElement('div'),
+      querySelectorAll: () => [],
+      createElement: (tag: string) => createMockElement(tag),
+      addEventListener: () => {},
+    },
+    ytgame: {
+      IN_PLAYABLES_ENV: true,
+      game: {
+        firstFrameReady: () => events.push('firstFrameReady'),
+        gameReady: () => events.push('gameReady'),
+        loadData: () =>
+          new Promise<string>((res) => {
+            hooks.resolveLoad = res;
+          }),
+        saveData: () => Promise.reject(new Error('Simulated save rejection')),
+      },
+      engagement: {
+        sendScore: () => Promise.reject(new Error('Simulated score rejection')),
+      },
+      system: {
+        isAudioEnabled: () => true,
+        onAudioEnabledChange: (cb: (enabled: boolean) => void) => {
+          hooks.onAudio = cb;
+        },
+        onPause: (cb: () => void) => {
+          hooks.onPause = cb;
+        },
+        onResume: (cb: () => void) => {
+          hooks.onResume = cb;
+        },
+        getLanguage: () => Promise.reject(new Error('Simulated language error')),
+      },
+    },
+    requestAnimationFrame: (cb: (ts: number) => void) => {
+      const id = nextRafId++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => {
+      rafQueue.delete(id);
+    },
+    setTimeout: (fn: () => void) => {
+      const id = nextTimerId++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      timers.delete(id);
+    },
+    setInterval: (fn: () => void) => {
+      const id = nextTimerId++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearInterval: (id: number) => {
+      timers.delete(id);
+    },
+    addEventListener: () => {},
+    matchMedia: () => ({matches: false}),
+    location: {hostname: 'www.youtube.com', search: ''},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(logicCode, sandbox);
+  vm.runInNewContext(engineCode, sandbox);
+
+  // Debug hook should NOT be exposed off localhost/127.0.0.1
+  assert.equal(sandbox.__NEON_SWARM_INSPECT__, undefined, 'Inspect hook must not be exposed on production host');
+  assert.equal(localStorageTouched, false, 'localStorage must not be touched when IN_PLAYABLES_ENV=true');
+
+  // Simulate first rendered animation frame BEFORE loadData resolves
+  assert.equal(rafQueue.size, 1, 'Initial RAF should be queued');
+  const [firstId, firstCb] = [...rafQueue.entries()][0];
+  rafQueue.delete(firstId);
+  firstCb(1016);
+
+  assert.deepEqual(events, ['firstFrameReady'], 'firstFrameReady must fire on frame 1 while waiting for loadData');
+
+  // Now resolve loadData() and flush microtasks
+  assert.ok(hooks.resolveLoad, 'loadData should have been called');
+  hooks.resolveLoad('');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.deepEqual(events, ['firstFrameReady', 'gameReady'], 'gameReady must fire strictly after firstFrameReady');
+
+  // Verify pause stops RAF queue & resume restarts it
+  assert.ok(hooks.onPause && hooks.onResume && hooks.onAudio, 'System callbacks should be registered');
+  assert.equal(rafQueue.size, 1);
+  hooks.onPause();
+  assert.equal(rafQueue.size, 0, 'onPause must cancel pending RAF loop');
+  hooks.onResume();
+  assert.equal(rafQueue.size, 1, 'onResume must restart RAF loop');
+
+  // Verify audio state change does not throw and suspends/resumes cleanly
+  hooks.onAudio(false);
+  assert.equal(audioSuspended, false); // ctx wasn't created yet without user gesture, no error thrown
+  hooks.onAudio(true);
+});

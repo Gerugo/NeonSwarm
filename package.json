@@ -1,0 +1,20 @@
+{
+  "name": "neon-swarm-survivor",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=8000 --host=127.0.0.1",
+    "build": "node scripts/build-playables.mjs",
+    "package": "node scripts/build-playables.mjs --zip",
+    "preview": "vite preview --port=8000 --host=127.0.0.1",
+    "test": "node --test src/game/logic.test.ts src/game/playables.test.ts",
+    "lint": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  }
+}

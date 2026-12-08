@@ -1,0 +1,6 @@
+{
+  "name": "NEON SWARM SURVIVOR",
+  "description": "Juego vertical de supervivencia roguelite en HTML5 Canvas con joystick flotante, disparo automático, oleadas escalonadas, mejoras y audio procedural Web Audio API, preparado para YouTube Playables.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

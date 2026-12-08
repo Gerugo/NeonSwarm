@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <script src="https://www.youtube.com/game_api/v1"></script>
+  <title>NEON SWARM SURVIVOR</title>
+  <meta name="description" content="Juego vertical de supervivencia roguelite en HTML5 Canvas con joystick flotante, disparo automático, oleadas escalonadas, mejoras y audio procedural Web Audio API." />
+  <meta property="og:title" content="NEON SWARM SURVIVOR" />
+  <meta property="og:description" content="Supervivencia roguelite vertical de acción rápida con una sola mano." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#060a14" />
+  <link rel="stylesheet" href="./src/game/styles.css" />
+</head>
+<body data-state="title">
+  <main id="game-shell" aria-label="Neon Swarm Survivor">
+    <canvas id="game-canvas" data-testid="game-canvas" aria-label="Campo de juego Neon Swarm Survivor"></canvas>
+
+    <!-- ACTIVE PLAY HUD -->
+    <section id="hud" class="overlay-layer hidden" aria-label="Indicadores de partida">
+      <div>
+        <div class="xp-track" role="progressbar" aria-label="Progreso de experiencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="xp-progressbar">
+          <div class="xp-fill" id="xp-fill"></div>
+        </div>
+
+        <div class="hud-top-bar">
+          <div class="hud-left">
+            <div class="level-readout" aria-label="Nivel actual">
+              <span class="level-kicker">NV</span>
+              <span class="level-num" id="hud-level" data-testid="hud-level">1</span>
+            </div>
+            <div class="hud-metrics">
+              <div class="hud-stat">
+                <span class="hud-stat-label">Tiempo</span>
+                <span class="hud-stat-value" id="hud-time" data-testid="hud-time">00:00</span>
+              </div>
+              <div class="hud-stat">
+                <span class="hud-stat-label">Bajas</span>
+                <span class="hud-stat-value kills-val" id="hud-kills" data-testid="hud-kills">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button type="button" id="btn-mute-hud" class="icon-btn" tabindex="-1" aria-label="Silenciar sonido" aria-pressed="false" title="Sonido (M)">
+              <svg id="icon-sound-hud" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+            </button>
+            <button type="button" id="btn-pause" class="icon-btn" tabindex="-1" aria-label="Pausar partida" title="Pausa (P)">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-sub-row">
+          <div class="hp-cluster" aria-label="Salud del núcleo">
+            <div class="hp-bar-outer">
+              <div class="hp-bar-ghost" id="hp-ghost"></div>
+              <div class="hp-bar-fill" id="hp-fill"></div>
+            </div>
+            <span class="hp-text" id="hud-hp" data-testid="hud-hp">100/100</span>
+          </div>
+          <span class="wave-text" id="hud-wave">OLEADA 1</span>
+        </div>
+
+        <div class="combo-hud-wrap">
+          <div id="combo-hud" class="combo-hud-badge hidden" data-testid="combo-hud" role="status" aria-live="polite">
+            <span class="combo-mult-val" id="combo-mult-val">x2</span>
+            <div class="combo-meta-col">
+              <div class="combo-label-row">
+                <span id="combo-label">COMBO</span>
+                <span id="combo-count-val">5</span>
+              </div>
+              <div class="combo-bar-track"><div class="combo-bar-fill" id="combo-bar-fill"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="colony-hud" class="colony-hud-bar hidden" data-testid="colony-hud" role="status" aria-live="polite">
+          <div class="colony-hud-head">
+            <span id="colony-hud-title">COLONIA ORBITAL</span>
+            <span id="colony-hud-val">100%</span>
+          </div>
+          <div class="colony-bars-stack">
+            <div class="colony-bar-track"><div class="colony-bar-fill colony-shield-fill" id="colony-shield-fill" style="width:100%"></div></div>
+            <div class="colony-bar-track"><div class="colony-bar-fill colony-hp-fill" id="colony-hp-fill" style="width:100%"></div></div>
+          </div>
+        </div>
+
+        <div id="planet-zone-hud" class="hidden" data-testid="planet-zone-hud" role="status" aria-live="polite">
+          <span class="planet-zone-name" id="planet-zone-name">GRAVEDAD ALTA</span>
+          <span class="planet-zone-effect" id="planet-zone-effect">VEL -36%</span>
+        </div>
+
+        <div id="event-hud" class="hidden" data-testid="event-hud" role="status" aria-live="polite">
+          <span class="event-hud-name" id="event-hud-name">BALIZA DE SUMINISTROS</span>
+          <span class="event-hud-detail" id="event-hud-detail">0.0 / 6.0s</span>
+        </div>
+
+        <div id="boss-hud" class="hidden" aria-label="Salud del jefe">
+          <div class="boss-hud-head">
+            <span id="boss-name">NÚCLEO ALFA</span>
+            <span id="boss-hp-pct">100%</span>
+          </div>
+          <div class="boss-bar-track">
+            <div class="boss-bar-fill" id="boss-bar-fill"></div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:center;">
+          <div id="alert-banner" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="hud-bottom-ult" id="ult-dock" data-testid="ult-dock" aria-label="Habilidades Ultimate y Dash">
+        <div class="dash-float-row">
+          <button type="button" id="btn-dash" class="dash-btn" data-testid="btn-dash" tabindex="-1" aria-label="Dash evasivo con invulnerabilidad (Shift o doble toque)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="13 17 18 12 13 7"></polyline>
+              <polyline points="6 17 11 12 6 7"></polyline>
+            </svg>
+            <span id="dash-btn-label">DASH</span>
+            <span class="dash-key-tag">[⇧]</span>
+            <span class="dash-cd-fill" id="dash-cd-fill"></span>
+          </button>
+        </div>
+
+        <div class="ult-charge-header">
+          <span class="ult-charge-label">Energía Ultimate</span>
+          <span class="ult-charge-count" id="ult-charge-text" data-testid="ult-charge-text">0/3 CARGAS</span>
+        </div>
+        <div class="ult-segments" role="progressbar" id="ult-progressbar" aria-label="Cargas Ultimate acumuladas" aria-valuemin="0" aria-valuemax="300" aria-valuenow="0">
+          <div class="ult-seg-track seg-1" id="ult-seg-1"><div class="ult-seg-fill" id="ult-seg-fill-1"></div></div>
+          <div class="ult-seg-track seg-2" id="ult-seg-2"><div class="ult-seg-fill" id="ult-seg-fill-2"></div></div>
+          <div class="ult-seg-track seg-3" id="ult-seg-3"><div class="ult-seg-fill" id="ult-seg-fill-3"></div></div>
+        </div>
+        <div class="ult-bar">
+          <button type="button" id="btn-ult-nova" class="ult-btn" data-ult-id="nova" tabindex="-1" disabled style="--ult-accent:#22e8ff;--ult-glow:rgba(34,232,255,0.42);" aria-label="Pulso Nova: requiere 1 carga (Tecla Q)">
+            <span class="ult-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"></circle>
+                <circle cx="12" cy="12" r="9" stroke-dasharray="4 3"></circle>
+                <line x1="12" y1="2" x2="12" y2="5"></line>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="5" y2="12"></line>
+                <line x1="19" y1="12" x2="22" y2="12"></line>
+              </svg>
+            </span>
+            <span class="ult-meta">
+              <span class="ult-name">Nova</span>
+              <span class="ult-cost-row"><span>1 CRG</span><span class="ult-key">[Q]</span></span>
+            </span>
+          </button>
+
+          <button type="button" id="btn-ult-storm" class="ult-btn" data-ult-id="storm" tabindex="-1" disabled style="--ult-accent:#c06cff;--ult-glow:rgba(192,108,255,0.45);" aria-label="Tormenta de Rayos: requiere 2 cargas (Tecla E)">
+            <span class="ult-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </span>
+            <span class="ult-meta">
+              <span class="ult-name">Rayos</span>
+              <span class="ult-cost-row"><span>2 CRG</span><span class="ult-key">[E]</span></span>
+            </span>
+          </button>
+
+          <button type="button" id="btn-ult-beam" class="ult-btn" data-ult-id="beam" tabindex="-1" disabled style="--ult-accent:#ff9e2c;--ult-glow:rgba(255,158,44,0.48);" aria-label="Rayo Solar: requiere 3 cargas (Tecla R)">
+            <span class="ult-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4.5"></circle>
+                <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"></path>
+              </svg>
+            </span>
+            <span class="ult-meta">
+              <span class="ult-name">Solar</span>
+              <span class="ult-cost-row"><span>3 CRG</span><span class="ult-key">[R]</span></span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TITLE SCREEN -->
+    <section id="title-screen" class="overlay-layer" aria-label="Pantalla de inicio">
+      <div class="title-top-row">
+        <div class="title-left-cluster">
+          <button type="button" id="btn-open-hangar" class="compact-btn" data-testid="btn-open-hangar" aria-label="Abrir Hangar 3D y mejoras">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 19 21 12 17 5 21 12 2"></polygon>
+            </svg>
+            <span id="btn-hangar-label">Hangar</span>
+          </button>
+          <button type="button" id="btn-open-empire" class="compact-btn empire-btn" data-testid="btn-open-empire" aria-label="Abrir Imperio Orbital">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5"></circle>
+              <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-24 12 12)"></ellipse>
+            </svg>
+            <span id="btn-empire-label">Imperio</span>
+            <span id="empire-notif-dot" class="empire-notif-dot hidden"></span>
+          </button>
+          <span class="credits-readout" id="title-credits" data-testid="title-credits">0 CR</span>
+        </div>
+
+        <div class="title-right-cluster">
+          <button type="button" id="btn-open-options" class="icon-btn" aria-label="Opciones y vibración" title="Opciones">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button type="button" id="btn-mute-title" class="icon-btn" aria-label="Silenciar sonido" aria-pressed="false" title="Sonido (M)">
+            <svg id="icon-sound-title" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="title-hero">
+        <svg class="title-emblem" viewBox="0 0 360 154" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Neon Swarm Survivor">
+          <!-- Geometric Core Crest -->
+          <g transform="translate(180, 34)">
+            <polygon points="0,-26 22,-13 22,13 0,26 -22,13 -22,-13" stroke="#00f0ff" stroke-width="2.2" fill="#071726" />
+            <polygon points="0,-15 13,-7.5 13,7.5 0,15 -13,7.5 -13,-7.5" stroke="#ff2e7e" stroke-width="1.8" fill="#130d24" />
+            <circle cx="0" cy="0" r="5" fill="#e6ffff" />
+            <line x1="-40" y1="0" x2="-27" y2="0" stroke="#00f0ff" stroke-width="2" stroke-linecap="round" />
+            <line x1="27" y1="0" x2="40" y2="0" stroke="#00f0ff" stroke-width="2" stroke-linecap="round" />
+            <circle cx="-48" cy="0" r="2.8" fill="#ff2e7e" />
+            <circle cx="48" cy="0" r="2.8" fill="#ff2e7e" />
+          </g>
+          <!-- Primary Lockup -->
+          <text x="180" y="102" text-anchor="middle" fill="#f1f7ff" font-family="Avenir Next, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="35" font-weight="900" letter-spacing="3">NEON SWARM</text>
+          <!-- Subtitle Accent Bar -->
+          <line x1="64" y1="120" x2="112" y2="120" stroke="#00f0ff" stroke-width="2" />
+          <text x="180" y="126" text-anchor="middle" fill="#00f0ff" font-family="SF Mono, JetBrains Mono, Consolas, monospace" font-size="15.5" font-weight="800" letter-spacing="6.2">SURVIVOR</text>
+          <line x1="248" y1="120" x2="296" y2="120" stroke="#00f0ff" stroke-width="2" />
+        </svg>
+        <p class="title-tagline" id="title-ship-callout">Vanguard MK-I en órbita · Arrastra para rotar nave 3D</p>
+      </div>
+
+      <div class="title-bottom">
+        <div class="mode-switcher" role="tablist" aria-label="Modos de juego">
+          <button type="button" class="mode-tab active" data-mode="campaign" role="tab" aria-selected="true">Campaña</button>
+          <button type="button" class="mode-tab" data-mode="defense" role="tab" aria-selected="false">Defensa</button>
+          <button type="button" class="mode-tab" data-mode="infinite" role="tab" aria-selected="false">Infinito</button>
+          <button type="button" class="mode-tab" data-mode="daily" role="tab" aria-selected="false">Diario</button>
+        </div>
+
+        <div class="mode-context-bar" id="mode-context-bar">
+          <button type="button" class="sector-nav-btn" id="btn-sector-prev" aria-label="Sector anterior">‹</button>
+          <div class="mode-context-center">
+            <span class="mode-context-title" id="mode-context-title">Sector 1 · Nebulosa Neón</span>
+            <span class="mode-context-sub" id="mode-context-sub">Jefe: Núcleo Alfa · +90 CR</span>
+          </div>
+          <button type="button" class="sector-nav-btn" id="btn-sector-next" aria-label="Siguiente sector">›</button>
+          <button type="button" class="daily-rank-btn hidden" id="btn-open-daily-lb" aria-label="Ver clasificación diaria">Ranking</button>
+        </div>
+
+        <button type="button" id="btn-title-missions" class="mission-strip" data-testid="btn-title-missions" aria-label="Ver misiones activas">
+          <span class="mission-strip-left">
+            <span class="mission-strip-kicker" id="title-mission-kicker">MISIÓN ACTIVA (1/3)</span>
+            <span class="mission-strip-text" id="title-mission-text">Realiza 2 Hondas Gravitatorias</span>
+          </span>
+          <span class="mission-strip-right">
+            <span id="title-mission-progress">0/2</span>
+            <span id="title-mission-reward">+40 CR</span>
+          </span>
+        </button>
+
+        <div class="risk-mod-row" id="risk-mod-row" data-testid="risk-mod-row" aria-label="Modificadores de riesgo">
+          <button type="button" class="risk-chip" data-risk-id="swarm_surge" aria-pressed="false">
+            <span class="risk-name">Enjambre +40%</span>
+            <span class="risk-bonus">+35% CR</span>
+          </button>
+          <button type="button" class="risk-chip" data-risk-id="no_heal" aria-pressed="false">
+            <span class="risk-name">Sin Curación</span>
+            <span class="risk-bonus">+45% CR</span>
+          </button>
+          <button type="button" class="risk-chip" data-risk-id="glass_cannon" aria-pressed="false">
+            <span class="risk-name">Cañón Cristal</span>
+            <span class="risk-bonus">+30% CR</span>
+          </button>
+          <span class="risk-mult-badge hidden" id="risk-mult-badge">x1.00 CR</span>
+        </div>
+
+        <div class="best-record-line" id="title-best-record" data-testid="best-record">
+          <span id="label-best-record">Mejor marca</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <strong id="best-time-val">00:00</strong>
+          <span class="sep" aria-hidden="true">·</span>
+          <span><strong id="best-kills-val">0</strong> <span id="label-best-kills">bajas</span></span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span><span id="label-best-lv">NV</span> <strong id="best-level-val">1</strong></span>
+        </div>
+
+        <button type="button" id="btn-play" class="primary-btn" data-start="true">Jugar</button>
+        <p class="control-hint" id="title-control-hint">Un pulgar · Doble toque Dash · Q/E/R Ultimates · P Pausa</p>
+      </div>
+    </section>
+
+    <!-- ORBITAL EMPIRE MODAL -->
+    <section id="empire-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="empire-heading">
+      <div class="modal-card empire-card">
+        <div class="hangar-header">
+          <div>
+            <p class="modal-kicker" id="empire-kicker">COLONIA ORBITAL · [1:1:0]</p>
+            <h2 class="modal-title" id="empire-heading" style="font-size:20px;">Imperio Galáctico</h2>
+          </div>
+          <div class="emp-header-actions">
+            <button type="button" id="btn-empire-help" class="icon-btn emp-help-btn" aria-label="Guía del Imperio" title="Guía del Imperio">?</button>
+            <button type="button" id="btn-close-empire" class="icon-btn" style="width:36px;height:36px;" aria-label="Cerrar Imperio">✕</button>
+          </div>
+        </div>
+
+        <div class="emp-res-grid" id="emp-res-bar" data-testid="emp-res-bar">
+          <div class="emp-res-pill">
+            <span class="emp-res-kicker" id="emp-lbl-metal" style="color:#cbd5e1;">Metal</span>
+            <span class="emp-res-val" id="emp-val-metal">120</span>
+            <span class="emp-res-rate" id="emp-rate-metal">+18/m</span>
+          </div>
+          <div class="emp-res-pill">
+            <span class="emp-res-kicker" id="emp-lbl-crystal" style="color:#5ce8ff;">Cristal</span>
+            <span class="emp-res-val" id="emp-val-crystal">65</span>
+            <span class="emp-res-rate" id="emp-rate-crystal">+12/m</span>
+          </div>
+          <div class="emp-res-pill">
+            <span class="emp-res-kicker" id="emp-lbl-deut" style="color:#38ff9c;">Deuterio</span>
+            <span class="emp-res-val" id="emp-val-deut">20</span>
+            <span class="emp-res-rate" id="emp-rate-deut">+0/m</span>
+          </div>
+          <div class="emp-res-pill">
+            <span class="emp-res-kicker" id="emp-lbl-energy" style="color:#ffd166;">Energía</span>
+            <span class="emp-res-val" id="emp-val-energy">34/22</span>
+            <span class="emp-res-rate" id="emp-rate-energy">100%</span>
+          </div>
+        </div>
+
+        <div class="emp-tabs" role="tablist" aria-label="Secciones del Imperio">
+          <button type="button" class="emp-tab active" data-etab="colony" id="etab-colony" role="tab" aria-selected="true">Colonia</button>
+          <button type="button" class="emp-tab" data-etab="research" id="etab-research" role="tab" aria-selected="false">I+D</button>
+          <button type="button" class="emp-tab" data-etab="fleet" id="etab-fleet" role="tab" aria-selected="false">Flota</button>
+          <button type="button" class="emp-tab" data-etab="defense" id="etab-defense" role="tab" aria-selected="false">Defensa</button>
+          <button type="button" class="emp-tab" data-etab="galaxy" id="etab-galaxy" role="tab" aria-selected="false">Galaxia</button>
+        </div>
+
+        <div id="emp-tutorial-card" class="emp-tutorial-card hidden" role="region" aria-label="Guía del Imperio Orbital" data-testid="emp-tutorial-card"></div>
+        <div id="emp-offline-banner" class="emp-banner hidden"></div>
+        <div id="emp-scroll-body" class="emp-scroll-body" data-testid="emp-scroll-body"></div>
+      </div>
+    </section>
+
+    <!-- HANGAR 3D & META-PROGRESSION MODAL -->
+    <section id="hangar-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="hangar-heading">
+      <div class="modal-card hangar-card">
+        <div class="hangar-head">
+          <div>
+            <div class="modal-kicker" id="hangar-kicker">BASE ORBITAL 3D</div>
+            <h2 class="modal-title" id="hangar-heading" style="text-align:left;font-size:21px;">Hangar Estelar</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="credits-readout" id="hangar-credits">0 CR</span>
+            <button type="button" id="btn-close-hangar" class="icon-btn" style="width:36px;height:36px;" aria-label="Cerrar Hangar">✕</button>
+          </div>
+        </div>
+
+        <div class="hangar-tabs" role="tablist" aria-label="Secciones del Hangar">
+          <button type="button" class="hangar-tab active" data-htab="ships" id="htab-ships" role="tab" aria-selected="true">Naves 3D</button>
+          <button type="button" class="hangar-tab" data-htab="upgrades" id="htab-upgrades" role="tab" aria-selected="false">Mejoras</button>
+          <button type="button" class="hangar-tab" data-htab="missions" id="htab-missions" role="tab" aria-selected="false">Misiones</button>
+          <button type="button" class="hangar-tab" data-htab="options" id="htab-options" role="tab" aria-selected="false">Opciones</button>
+        </div>
+
+        <div id="hangar-panel-ships" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="hangar-viewport-wrap" id="hangar-viewport">
+            <canvas id="hangar-canvas" aria-label="Vista previa 3D de la nave"></canvas>
+            <span class="hangar-drag-label" id="hangar-drag-label">Arrastra 360°</span>
+          </div>
+
+          <div class="skin-picker-box">
+            <div class="skin-picker-head">
+              <span class="skin-picker-label" id="hangar-skin-label">Pintura Neón</span>
+              <div class="skin-swatch-row" id="hangar-skin-bar" data-testid="hangar-skin-bar"></div>
+            </div>
+            <div class="skin-hint" id="hangar-skin-hint">Neón Estándar</div>
+          </div>
+
+          <div class="ship-selector-row">
+            <button type="button" class="sector-nav-btn" id="btn-ship-prev" aria-label="Nave anterior">‹</button>
+            <div style="text-align:center;flex:1;">
+              <div style="font-size:15px;font-weight:900;color:#f4f8ff;" id="hangar-ship-name">Vanguard MK-I</div>
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-cyan);" id="hangar-ship-role">Equilibrada</div>
+            </div>
+            <button type="button" class="sector-nav-btn" id="btn-ship-next" aria-label="Siguiente nave">›</button>
+          </div>
+
+          <div class="ship-meta-box">
+            <div><span id="label-ship-weapon">Arma base</span>: <strong id="hangar-ship-weapon">Cañón de Pulso</strong></div>
+            <div><span id="label-ship-passive">Pasiva</span>: <strong id="hangar-ship-passive">+12% carga Ultimate constante</strong></div>
+          </div>
+
+          <button type="button" id="btn-ship-action" class="primary-btn" style="min-height:46px;font-size:14px;">Equipada</button>
+        </div>
+
+        <div id="hangar-panel-upgrades" class="meta-list hidden"></div>
+
+        <div id="hangar-panel-missions" class="meta-list hidden" data-testid="hangar-panel-missions"></div>
+
+        <div id="hangar-panel-options" class="meta-list hidden">
+          <div class="meta-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-lang-title">Idioma / Language</div>
+              <div class="meta-row-desc" id="opt-lang-desc">Detección automática de idioma o cambio manual ES / EN</div>
+            </div>
+            <button type="button" id="btn-toggle-lang" class="toggle-btn" data-testid="btn-toggle-lang">ES</button>
+          </div>
+          <div class="meta-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-haptics-title">Vibración háptica</div>
+              <div class="meta-row-desc" id="opt-haptics-desc">Pulsos táctiles diferenciados en gemas, críticos, Dash, Ultimates y jefes</div>
+            </div>
+            <button type="button" id="btn-toggle-haptics" class="toggle-btn" aria-pressed="true">ACTIVADA</button>
+          </div>
+          <div class="meta-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-sound-title">Audio y música rítmica</div>
+              <div class="meta-row-desc" id="opt-sound-desc">Efectos procedurales y banda sonora electrónica adaptativa</div>
+            </div>
+            <button type="button" id="btn-toggle-sound-opt" class="toggle-btn" aria-pressed="true">ACTIVADO</button>
+          </div>
+          <div class="meta-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-onehand-title">Asistencia 1 Mano</div>
+              <div class="meta-row-desc" id="opt-onehand-desc">Auto-Dash ante balas inminentes y Ultimates tácticas automáticas</div>
+            </div>
+            <button type="button" id="btn-toggle-onehand" class="toggle-btn" data-testid="btn-toggle-onehand" aria-pressed="false">NO</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DAILY LEADERBOARD MODAL -->
+    <section id="daily-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="daily-heading">
+      <div class="modal-card hangar-card">
+        <div class="hangar-head">
+          <div>
+            <div class="modal-kicker" id="daily-seed-kicker">SEMILLA DIARIA</div>
+            <h2 class="modal-title" id="daily-heading" style="text-align:left;font-size:20px;">Clasificación del Día</h2>
+          </div>
+          <button type="button" id="btn-close-daily" class="icon-btn" style="width:36px;height:36px;" aria-label="Cerrar clasificación">✕</button>
+        </div>
+        <p class="modal-subtitle" id="daily-desc" style="text-align:left;margin:0;">Mismos planetas y baraja de cartas para todos hoy.</p>
+        <table class="lb-table" aria-label="Tabla de clasificación diaria">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Piloto</th>
+              <th class="lb-num">Tiempo</th>
+              <th class="lb-num">Bajas</th>
+              <th class="lb-num">Puntos</th>
+            </tr>
+          </thead>
+          <tbody id="daily-lb-body"></tbody>
+        </table>
+        <button type="button" id="btn-play-daily-modal" class="primary-btn" style="min-height:46px;font-size:14px;">Jugar Desafío Diario</button>
+      </div>
+    </section>
+
+    <!-- LEVEL UP MODAL -->
+    <section id="levelup-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="levelup-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-kicker" id="levelup-kicker">NIVEL 2 ALCANZADO</div>
+          <h2 class="modal-title" id="levelup-heading">Elige una mejora</h2>
+          <p class="modal-subtitle" id="levelup-subtitle">Toca una carta para potenciar tu núcleo</p>
+        </div>
+        <div id="upgrade-cards" class="upgrade-list" data-testid="upgrade-cards"></div>
+        <div class="reroll-row hidden" id="reroll-row">
+          <button type="button" id="btn-reroll" class="reroll-btn" aria-label="Cambiar cartas de mejora">Re-roll cartas (1)</button>
+        </div>
+        <div class="upgrade-key-hint">Atajo rápido: teclas 1 · 2 · 3</div>
+      </div>
+    </section>
+
+    <!-- CHEST ROULETTE MODAL -->
+    <section id="roulette-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="roulette-heading">
+      <div class="modal-card roulette-card">
+        <div class="modal-header">
+          <div class="modal-kicker" id="roulette-kicker" style="color:#ffd166;">COFRE ORBITAL</div>
+          <h2 class="modal-title" id="roulette-heading">Ruleta de Botín</h2>
+          <div class="roulette-tier-badge" id="roulette-tier-badge">BOTÍN x1</div>
+        </div>
+        <div class="roulette-slot-window" id="roulette-slot-window">
+          <div class="roulette-slot-icon" id="roulette-slot-icon"></div>
+          <div class="roulette-slot-name" id="roulette-slot-name">Girando...</div>
+        </div>
+        <div class="roulette-rewards-list hidden" id="roulette-rewards-list"></div>
+        <button type="button" id="btn-roulette-claim" class="primary-btn hidden" style="min-height:46px;font-size:14px;">Recoger Botín</button>
+      </div>
+    </section>
+
+    <!-- PAUSE MODAL -->
+    <section id="pause-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-kicker">SISTEMA EN ESPERA</div>
+          <h2 class="modal-title" id="pause-heading">Partida en pausa</h2>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <span class="stat-tile-label">Tiempo</span>
+            <span class="stat-tile-value" id="pause-time">00:00</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-label">Bajas</span>
+            <span class="stat-tile-value" id="pause-kills">0</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-label">Nivel</span>
+            <span class="stat-tile-value" id="pause-level">1</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-resume" class="primary-btn">Reanudar</button>
+          <button type="button" id="btn-onehand-pause" class="secondary-btn">Asistencia 1 Mano: NO</button>
+          <button type="button" id="btn-haptics-pause" class="secondary-btn">Vibración háptica: SÍ</button>
+          <button type="button" id="btn-restart-pause" class="secondary-btn">Reiniciar</button>
+          <button type="button" id="btn-home-pause" class="secondary-btn">Volver al inicio</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- GAME OVER / SECTOR VICTORY MODAL -->
+    <section id="gameover-screen" class="overlay-layer modal-screen hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-kicker danger" id="gameover-kicker">NÚCLEO DESTRUIDO</div>
+          <h2 class="modal-title" id="gameover-heading">Fin de la partida</h2>
+          <p class="modal-subtitle" id="gameover-wave-summary">Oleada 1 alcanzada</p>
+        </div>
+
+        <div id="new-record-banner" class="new-record-callout hidden">¡NUEVA MEJOR MARCA!</div>
+        <div id="credits-earned-banner" class="credits-earned-line">+0 Créditos Estelares</div>
+        <div id="skin-unlock-banner" class="skin-unlock-banner hidden"></div>
+        <div id="missions-completed-banner" class="missions-completed-banner hidden"></div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <span class="stat-tile-label">Tiempo</span>
+            <span class="stat-tile-value" id="go-time" data-testid="go-time">00:00</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-label">Bajas</span>
+            <span class="stat-tile-value" id="go-kills" data-testid="go-kills">0</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-label">Nivel</span>
+            <span class="stat-tile-value" id="go-level" data-testid="go-level">1</span>
+          </div>
+        </div>
+
+        <div id="empire-loot-box" class="emp-loot-strip hidden" data-testid="empire-loot-box"></div>
+
+        <div id="damage-report-box" class="damage-report hidden" data-testid="damage-report-box">
+          <div class="dmg-report-title" id="dmg-report-title">REPORTE DE DAÑO POR ARMA</div>
+          <div id="dmg-report-bars"></div>
+        </div>
+
+        <div class="best-record-line">
+          <span>Récord</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <strong id="go-best-time">00:00</strong>
+          <span class="sep" aria-hidden="true">·</span>
+          <span><strong id="go-best-kills">0</strong> bajas</span>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-next-sector" class="primary-btn hidden">Siguiente Sector</button>
+          <button type="button" id="btn-retry" class="primary-btn" data-start="true">Reintentar</button>
+          <div class="modal-actions-duo">
+            <button type="button" id="btn-hangar-over" class="secondary-btn">Hangar</button>
+            <button type="button" id="btn-empire-over" class="secondary-btn empire-btn">Imperio</button>
+          </div>
+          <button type="button" id="btn-home-over" class="secondary-btn">Inicio</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="./src/game/logic.js"></script>
+  <script src="./src/game/engine.js"></script>
+</body>
+</html>
