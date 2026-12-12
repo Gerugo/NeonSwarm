@@ -491,8 +491,8 @@ test('xpForLevel scales monotonically with deliberate, non-spammy pacing', () =>
   const lv2 = Logic.xpForLevel(2);
   const lv5 = Logic.xpForLevel(5);
   assert.equal(lv1, 42);
-  assert.ok(lv2 >= 80 && lv2 > lv1);
-  assert.ok(lv5 >= 280 && lv5 > lv2);
+  assert.ok(lv2 >= 100 && lv2 > lv1);
+  assert.ok(lv5 >= 450 && lv5 > lv2);
 });
 
 test('rollUpgradeChoices returns 3 distinct available upgrades and respects maxLevel', () => {
@@ -525,9 +525,9 @@ test('applyUpgrade mutates cloned stats accurately for all roguelite categories'
   assert.equal(res.stats.projectileCount, 2);
   assert.ok(res.stats.spreadAngle > stats.spreadAngle);
 
-  // Blast/Crit enables large explosion radius and increases crit chance
+  // Blast/Crit enables explosion radius and increases crit chance
   res = Logic.applyUpgrade(res.stats, res.upgradeLevels, 'blast_crit');
-  assert.equal(res.stats.explosionRadius, 64);
+  assert.equal(res.stats.explosionRadius, 46);
   assert.ok(res.stats.critChance > stats.critChance);
 
   // Mobility + Magnet boosts speed, magnet radius, AND reduces Dash cooldown
@@ -847,16 +847,16 @@ test('getMusicStepData generates driving 4-on-the-floor rhythm and chord-tracked
 });
 
 test('Golden Weapon Evolutions unlock when synergy pairs reach threshold and mutate stats', () => {
-  // Below threshold (lv 1) -> no evolutions
-  assert.equal(Logic.getAvailableEvolutions({ orbitals: 1, ultimate_reactor: 1 }, {}).length, 0);
+  // Below threshold (lv 2) -> no evolutions yet
+  assert.equal(Logic.getAvailableEvolutions({ orbitals: 2, ultimate_reactor: 2 }, {}).length, 0);
 
-  // Orbitals + Reactor at level 2+ unlocks Anillo Tesla
-  const teslaAvail = Logic.getAvailableEvolutions({ orbitals: 2, ultimate_reactor: 2 }, {});
+  // Orbitals + Reactor at level 3 unlocks Anillo Tesla
+  const teslaAvail = Logic.getAvailableEvolutions({ orbitals: 3, ultimate_reactor: 3 }, {});
   assert.equal(teslaAvail.length, 1);
   assert.equal(teslaAvail[0].id, 'evo_tesla_ring');
 
   // rollUpgradeChoices prioritizes available Golden Evolution as first card when ownedEvolutions is provided
-  const rolled = Logic.rollUpgradeChoices({ orbitals: 2, ultimate_reactor: 2 }, () => 0.5, {});
+  const rolled = Logic.rollUpgradeChoices({ orbitals: 3, ultimate_reactor: 3 }, () => 0.5, {});
   assert.equal(rolled.length, 3);
   assert.equal(rolled[0].id, 'evo_tesla_ring');
   assert.equal(rolled[0].isEvolution, true);
@@ -864,7 +864,7 @@ test('Golden Weapon Evolutions unlock when synergy pairs reach threshold and mut
   // Apply all 3 evolutions and confirm flags & ownedEvolutions tracking
   let stats = Logic.createInitialPlayerStats();
   let owned: Record<string, boolean> = {};
-  let res = Logic.applyUpgrade(stats, { orbitals: 2, ultimate_reactor: 2 }, 'evo_tesla_ring', owned);
+  let res = Logic.applyUpgrade(stats, { orbitals: 3, ultimate_reactor: 3 }, 'evo_tesla_ring', owned);
   assert.equal(res.stats.evoTeslaRing, true);
   assert.equal(res.ownedEvolutions.evo_tesla_ring, true);
   assert.ok(res.healAmount > 0);
@@ -872,7 +872,7 @@ test('Golden Weapon Evolutions unlock when synergy pairs reach threshold and mut
   res = Logic.applyUpgrade(res.stats, { multishot: 3, blast_crit: 3 }, 'evo_cluster_rain', res.ownedEvolutions);
   assert.equal(res.stats.evoClusterRain, true);
 
-  res = Logic.applyUpgrade(res.stats, { fire_rate: 3, damage: 3 }, 'evo_hyper_beam', res.ownedEvolutions);
+  res = Logic.applyUpgrade(res.stats, { fire_rate: 4, plasma_power: 4 }, 'evo_hyper_beam', res.ownedEvolutions);
   assert.equal(res.stats.evoHyperBeam, true);
   assert.equal(Logic.getAvailableEvolutions({ orbitals: 3, ultimate_reactor: 3 }, res.ownedEvolutions).length, 0);
 });
@@ -977,7 +977,7 @@ test('getUpgradeSynergyHint reveals evolution pairings in ES/EN and flags ready 
   assert.equal(hintEs.pairWillBeReady, false);
   assert.ok(hintEs.text.includes('Anillo Tesla'));
 
-  const readyEn = Logic.getUpgradeSynergyHint('orbitals', { orbitals: 1, ultimate_reactor: 2 }, {}, 'en');
+  const readyEn = Logic.getUpgradeSynergyHint('orbitals', { orbitals: 2, ultimate_reactor: 3 }, {}, 'en');
   assert.ok(readyEn);
   assert.equal(readyEn.partnerReady, true);
   assert.equal(readyEn.pairWillBeReady, true);
@@ -985,7 +985,7 @@ test('getUpgradeSynergyHint reveals evolution pairings in ES/EN and flags ready 
 
   // Disappears once available evolutions for that upgrade are owned
   assert.equal(
-    Logic.getUpgradeSynergyHint('orbitals', { orbitals: 2, ultimate_reactor: 2 }, { evo_tesla_ring: true, evo_cryo_aegis: true }, 'es'),
+    Logic.getUpgradeSynergyHint('orbitals', { orbitals: 3, ultimate_reactor: 3 }, { evo_tesla_ring: true, evo_cryo_aegis: true }, 'es'),
     null
   );
   // Non-synergy upgrades return null
@@ -1107,7 +1107,7 @@ test('Chest Roulette rolls 1/3/5 tiers deterministically and prioritizes ready G
   assert.equal(single.tier, 'single');
   assert.equal(single.rewards.length, 1);
 
-  const triple = Logic.rollChestRoulette({ mobility_magnet: 2, blast_crit: 2 }, {}, () => 0.65, 'en');
+  const triple = Logic.rollChestRoulette({ mobility_magnet: 3, blast_crit: 3 }, {}, () => 0.65, 'en');
   assert.equal(triple.count, 3);
   assert.equal(triple.tier, 'triple');
   assert.equal(triple.rewards[0].id, 'evo_singularity');
@@ -1123,16 +1123,17 @@ test('Escort Drone upgrade and Singularity / Cryo-Aegis Golden Evolutions unlock
   let stats = Logic.createInitialPlayerStats();
   const dr = Logic.applyUpgrade(stats, {}, 'escort_drone', {});
   assert.equal(dr.stats.droneLevel, 1);
-  assert.ok((dr.stats.droneDamage || 0) >= 18);
+  assert.ok((dr.stats.droneDamage || 0) >= 16);
 
-  const singEvos = Logic.getAvailableEvolutions({ mobility_magnet: 2, blast_crit: 2 }, {});
+  assert.equal(Logic.getAvailableEvolutions({ mobility_magnet: 2, blast_crit: 2 }, {}).length, 0);
+  const singEvos = Logic.getAvailableEvolutions({ mobility_magnet: 3, blast_crit: 3 }, {});
   assert.ok(singEvos.some((e) => e.id === 'evo_singularity'));
-  const appliedSing = Logic.applyUpgrade(dr.stats, { mobility_magnet: 2, blast_crit: 2 }, 'evo_singularity', {});
+  const appliedSing = Logic.applyUpgrade(dr.stats, { mobility_magnet: 3, blast_crit: 3 }, 'evo_singularity', {});
   assert.equal(appliedSing.stats.evoSingularity, true);
 
-  const cryoEvos = Logic.getAvailableEvolutions({ escort_drone: 2, orbitals: 2 }, {});
+  const cryoEvos = Logic.getAvailableEvolutions({ escort_drone: 3, orbitals: 3 }, {});
   assert.ok(cryoEvos.some((e) => e.id === 'evo_cryo_aegis'));
-  const appliedCryo = Logic.applyUpgrade(appliedSing.stats, { escort_drone: 2, orbitals: 2 }, 'evo_cryo_aegis', {});
+  const appliedCryo = Logic.applyUpgrade(appliedSing.stats, { escort_drone: 3, orbitals: 3 }, 'evo_cryo_aegis', {});
   assert.equal(appliedCryo.stats.evoCryoAegis, true);
 });
 
@@ -1351,29 +1352,55 @@ test('High-impact compressed ranks and getUpgradeImpactPreview produce clear bui
   assert.equal(preMulti.roleKind, 'new');
   assert.ok(preMulti.deltaLabel.includes('1 -> 2'));
 
-  // Multishot Lv 1 -> 2 -> 3 jumps 1 -> 2 -> 3 -> 5 projectiles (starburst climax)
+  // Multishot Lv 1 -> 2 -> 3 ramps cleanly 1 -> 2 -> 3 -> 4 projectiles
   let r = Logic.applyUpgrade(stats, levels, 'multishot');
   assert.equal(r.stats.projectileCount, 2);
   r = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'multishot');
   assert.equal(r.stats.projectileCount, 3);
   const preMaxMulti = Logic.getUpgradeImpactPreview('multishot', r.stats, r.upgradeLevels, 'en');
   assert.equal(preMaxMulti.roleKind, 'max');
-  assert.ok(preMaxMulti.deltaLabel.includes('3 -> 5'));
+  assert.ok(preMaxMulti.deltaLabel.includes('3 -> 4'));
   r = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'multishot');
-  assert.equal(r.stats.projectileCount, 5);
+  assert.equal(r.stats.projectileCount, 4);
 
-  // Orbitals Lv 1 -> 2 -> 3 jumps 0 -> 2 -> 4 -> 6 orbs
+  // Orbitals Lv 1 -> 2 -> 3 ramps cleanly 0 -> 2 -> 3 -> 4 orbs
   r = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'orbitals');
   assert.equal(r.stats.orbCount, 2);
   r = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'orbitals');
-  assert.equal(r.stats.orbCount, 4);
+  assert.equal(r.stats.orbCount, 3);
   r = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'orbitals');
-  assert.equal(r.stats.orbCount, 6);
+  assert.equal(r.stats.orbCount, 4);
 
-  // Ultimate Reactor grants +50 instant Ult energy
+  // Ultimate Reactor grants +30 instant Ult energy
   const ultRes = Logic.applyUpgrade(r.stats, r.upgradeLevels, 'ultimate_reactor');
-  assert.equal(ultRes.ultEnergyGain, 50);
-  assert.ok(ultRes.stats.ultimateChargeRate >= 1.45);
+  assert.equal(ultRes.ultEnergyGain, 30);
+  assert.ok(ultRes.stats.ultimateChargeRate >= 1.2);
+
+  // Verify magnetRadius and weapon range respect earned combat caps
+  let capMeta = Logic.createDefaultMetaState();
+  capMeta.upgrades.magnet = 5;
+  let capStats = Logic.applyMetaToStats(Logic.createInitialPlayerStats(), capMeta);
+  let capLevels: Record<string, number> = {};
+  for (let i = 0; i < 3; i++) {
+    const a = Logic.applyUpgrade(capStats, capLevels, 'mobility_magnet');
+    capStats = a.stats;
+    capLevels = a.upgradeLevels;
+    const d = Logic.applyUpgrade(capStats, capLevels, 'escort_drone');
+    capStats = d.stats;
+    capLevels = d.upgradeLevels;
+  }
+  for (let i = 0; i < 4; i++) {
+    const f = Logic.applyUpgrade(capStats, capLevels, 'fire_rate');
+    capStats = f.stats;
+    capLevels = f.upgradeLevels;
+    const p = Logic.applyUpgrade(capStats, capLevels, 'plasma_power');
+    capStats = p.stats;
+    capLevels = p.upgradeLevels;
+  }
+  const evoBeam = Logic.applyUpgrade(capStats, capLevels, 'evo_hyper_beam', {});
+  capStats = evoBeam.stats;
+  assert.ok(capStats.magnetRadius <= 165, `Expected magnetRadius <= 165, got ${capStats.magnetRadius}`);
+  assert.ok(capStats.range <= 285, `Expected range <= 285, got ${capStats.range}`);
 });
 
 test('Orbital Empire tutorial covers all 5 tabs in ES/EN and persists completion flag', () => {
@@ -1481,7 +1508,7 @@ test('getBuildSummary and getEvolutionCodex map upgrades, ready/owned states, an
   assert.equal(sumEs.evolutions.length, 1);
   assert.equal(sumEs.evolutions[0].id, 'evo_hyper_beam');
 
-  const codexEn = Logic.getEvolutionCodex({ orbitals: 2, ultimate_reactor: 2, fire_rate: 2, plasma_power: 2 }, owned, 'en');
+  const codexEn = Logic.getEvolutionCodex({ orbitals: 3, ultimate_reactor: 3, fire_rate: 3, plasma_power: 3 }, owned, 'en');
   assert.equal(codexEn.length, Logic.EVOLUTION_CATALOG.length);
 
   const tesla = codexEn.find((e) => e.id === 'evo_tesla_ring');
@@ -1497,7 +1524,7 @@ test('getBuildSummary and getEvolutionCodex map upgrades, ready/owned states, an
   const plasmaReq = hyper.requirements.find((r) => r.id === 'plasma_power');
   assert.ok(plasmaReq, 'damage_range requirement must map cleanly to plasma_power');
   assert.equal(plasmaReq.name, 'Plasma Overcharge');
-  assert.equal(plasmaReq.current, 2);
+  assert.equal(plasmaReq.current, 3);
   assert.equal(plasmaReq.met, true);
 });
 

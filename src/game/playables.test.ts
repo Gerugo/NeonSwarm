@@ -147,6 +147,10 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.ok(engineSrc.includes('bindInstantActionButton(ultBtnMap[ultId]'), 'Ultimates must bind instant pointerdown casting for mobile multi-touch');
   assert.ok(engineSrc.includes('sfxBus') && engineSrc.includes('setMusicVolume') && engineSrc.includes('setSfxVolume'), 'SoundFX must expose independent music & SFX volume buses');
   assert.ok(engineSrc.includes('glowSpriteCache'), 'Renderer must cache offscreen glow sprites to avoid per-frame gradient allocations');
+  assert.ok(engineSrc.includes('bossIntroTimer'), 'Boss spawn must guarantee dramatic visible arrival intro');
+  assert.ok(engineSrc.includes('isOnScreen'), 'Auto-targeting and boss damage must require enemies to be on screen');
+  assert.ok(engineSrc.includes('playerStillTimer'), 'Anti-camping lock-on strike must pressure stationary players');
+  assert.equal(engineSrc.includes("enemy.type === 'tank' && Math.random() < 0.08"), false, 'Regular tanks must not spawn free chest pickups');
 
   const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
   const logicBox: {globalThis?: Record<string, unknown>; NeonSwarmLogic?: {buildDamageReport: (log: Record<string, number>, lang: string) => Array<{id: string; label: string}>}} = {};
@@ -160,7 +164,7 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.equal(enPlanets[0].label, 'Planet Overload');
 
   // Verify every literal damage source key used in engine.js maps to a localized label
-  const literalSources = [...engineSrc.matchAll(/damageEnemy\([^;]+?,\s*'([a-z0-9_]+)'\)/g)].map((m) => m[1]);
+  const literalSources = [...engineSrc.matchAll(/damageEnemy\([^;]+?,\s*'([a-z0-9_]+)'(?:\s*,|\))/g)].map((m) => m[1]);
   assert.ok(literalSources.length > 0);
   for (const key of new Set(literalSources)) {
     const [rowEs] = buildDamageReport({[key]: 100}, 'es');

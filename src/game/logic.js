@@ -12,19 +12,19 @@
       maxLevel: 4,
       icon: 'bolt',
       describe: function (nextLv) {
-        return nextLv === 3
-          ? '+36% velocidad de disparo, +12% velocidad de bala y +1 perforación'
-          : '+36% velocidad de disparo automático y +12% velocidad de proyectil';
+        return nextLv === 4
+          ? '+18% cadencia, +7% velocidad de bala y +1 perforación'
+          : '+18% velocidad de disparo automático y +7% velocidad de proyectil';
       },
       describeEn: function (nextLv) {
-        return nextLv === 3
-          ? '+36% auto-fire rate, +12% bolt speed & +1 projectile pierce'
-          : '+36% automatic fire rate & +12% projectile velocity';
+        return nextLv === 4
+          ? '+18% auto-fire rate, +7% bolt speed & +1 projectile pierce'
+          : '+18% automatic fire rate & +7% projectile velocity';
       },
       apply: function (stats, nextLv) {
-        stats.fireRate = Number((stats.fireRate * 1.36).toFixed(3));
-        stats.projectileSpeed = Math.round(stats.projectileSpeed * 1.12);
-        if (nextLv === 3) {
+        stats.fireRate = Number((stats.fireRate * 1.18).toFixed(3));
+        stats.projectileSpeed = Math.round(stats.projectileSpeed * 1.07);
+        if (nextLv === 4) {
           stats.pierceCount = (stats.pierceCount || 0) + 1;
         }
       }
@@ -36,19 +36,15 @@
       color: '#38bdf8',
       maxLevel: 3,
       icon: 'spread',
-      describe: function (nextLv) {
-        return nextLv === 3
-          ? '+2 proyectiles extra (abanico estelar masivo)'
-          : '+1 proyectil por ráfaga con dispersión táctica';
+      describe: function () {
+        return '+1 proyectil por ráfaga con dispersión táctica';
       },
-      describeEn: function (nextLv) {
-        return nextLv === 3
-          ? '+2 extra projectiles (massive starburst volley)'
-          : '+1 projectile per volley with tactical spread';
+      describeEn: function () {
+        return '+1 projectile per volley with tactical spread';
       },
-      apply: function (stats, nextLv) {
-        stats.projectileCount += nextLv === 3 ? 2 : 1;
-        stats.spreadAngle = Math.min(0.76, 0.14 + (stats.projectileCount - 1) * 0.088);
+      apply: function (stats) {
+        stats.projectileCount += 1;
+        stats.spreadAngle = Math.min(0.68, 0.14 + (stats.projectileCount - 1) * 0.088);
       }
     },
     {
@@ -60,20 +56,20 @@
       icon: 'orbit',
       describe: function (nextLv) {
         if (nextLv === 1) return 'Invoca 2 orbes defensivos que pulverizan enemigos cercanos';
-        if (nextLv === 2) return '+2 orbes orbitales (4), +35% daño y rotación acelerada';
-        return '+2 orbes orbitales (6), +40% daño y órbita expandida';
+        if (nextLv === 2) return '+1 orbe orbital (3), +18% daño y rotación acelerada';
+        return '+1 orbe orbital (4), +18% daño y órbita expandida';
       },
       describeEn: function (nextLv) {
         if (nextLv === 1) return 'Summons 2 defensive orbs that shred nearby enemies';
-        if (nextLv === 2) return '+2 orbital orbs (4), +35% orb damage & faster rotation';
-        return '+2 orbital orbs (6), +40% orb damage & expanded orbit ring';
+        if (nextLv === 2) return '+1 orbital orb (3), +18% orb damage & faster rotation';
+        return '+1 orbital orb (4), +18% orb damage & expanded orbit ring';
       },
       apply: function (stats, nextLv) {
-        stats.orbCount = nextLv === 1 ? 2 : stats.orbCount + 2;
-        stats.orbDamage = Math.round(stats.orbDamage * (nextLv === 1 ? 1.15 : (nextLv === 2 ? 1.35 : 1.40)));
-        stats.orbSpeed = Number((stats.orbSpeed * (nextLv === 1 ? 1 : 1.16)).toFixed(3));
+        stats.orbCount = nextLv === 1 ? 2 : stats.orbCount + 1;
+        stats.orbDamage = Math.round(stats.orbDamage * (nextLv === 1 ? 1.1 : 1.18));
+        stats.orbSpeed = Number((stats.orbSpeed * (nextLv === 1 ? 1 : 1.10)).toFixed(3));
         if (nextLv === 3) {
-          stats.orbRadius = Math.round((stats.orbRadius || 56) + 16);
+          stats.orbRadius = Math.round((stats.orbRadius || 56) + 10);
         }
       }
     },
@@ -86,18 +82,18 @@
       icon: 'blast',
       describe: function (nextLv) {
         return nextLv === 1
-          ? 'Impactos detonan en área (64px), +18% crítico y +0.25x daño crítico'
-          : '+' + (nextLv === 2 ? 26 : 30) + 'px radio explosivo, +14% crítico y mayor multiplicador';
+          ? 'Impactos detonan en área (46px), +10% crítico y +0.15x daño crítico'
+          : '+14px radio explosivo, +8% crítico y +0.15x daño crítico';
       },
       describeEn: function (nextLv) {
         return nextLv === 1
-          ? 'Hits trigger a 64px blast wave, +18% crit & +0.25x crit damage'
-          : '+' + (nextLv === 2 ? 26 : 30) + 'px blast radius, +14% crit & stronger crits';
+          ? 'Hits trigger a 46px blast wave, +10% crit & +0.15x crit damage'
+          : '+14px blast radius, +8% crit & +0.15x crit damage';
       },
       apply: function (stats, nextLv) {
-        stats.explosionRadius = nextLv === 1 ? 64 : stats.explosionRadius + (nextLv === 2 ? 26 : 30);
-        stats.critChance = Math.min(0.8, Number((stats.critChance + (nextLv === 1 ? 0.18 : 0.14)).toFixed(3)));
-        stats.critMultiplier = Number((stats.critMultiplier + (nextLv === 3 ? 0.30 : 0.25)).toFixed(2));
+        stats.explosionRadius = nextLv === 1 ? 46 : stats.explosionRadius + 14;
+        stats.critChance = Math.min(0.55, Number((stats.critChance + (nextLv === 1 ? 0.10 : 0.08)).toFixed(3)));
+        stats.critMultiplier = Number((stats.critMultiplier + 0.15).toFixed(2));
       }
     },
     {
@@ -107,12 +103,12 @@
       color: '#8cff24',
       maxLevel: 3,
       icon: 'magnet',
-      describe: function () { return '+20% velocidad, +55% radio de imán y -22% recarga de Dash'; },
-      describeEn: function () { return '+20% move speed, +55% crystal magnet & -22% Dash cooldown'; },
+      describe: function () { return '+14% velocidad, +22% imán y -14% recarga de Dash'; },
+      describeEn: function () { return '+14% move speed, +22% crystal magnet & -14% Dash cooldown'; },
       apply: function (stats) {
-        stats.moveSpeed = Math.round(stats.moveSpeed * 1.20);
-        stats.magnetRadius = Math.round(stats.magnetRadius * 1.55);
-        stats.dashCooldown = Math.max(0.85, Number(((stats.dashCooldown || 2.35) * 0.78).toFixed(2)));
+        stats.moveSpeed = Math.round(stats.moveSpeed * 1.14);
+        stats.magnetRadius = Math.min(160, Math.round(stats.magnetRadius * 1.22));
+        stats.dashCooldown = Math.max(1.1, Number(((stats.dashCooldown || 2.35) * 0.86).toFixed(2)));
       }
     },
     {
@@ -123,19 +119,19 @@
       maxLevel: 4,
       icon: 'power',
       describe: function (nextLv) {
-        return nextLv % 2 === 0
-          ? '+45% daño de proyectil, +16% alcance y +1 perforación'
-          : '+45% daño de proyectil y +16% alcance de fijación';
+        return nextLv === 4
+          ? '+22% daño de proyectil, +7% alcance y +1 perforación'
+          : '+22% daño de proyectil y +7% alcance de fijación';
       },
       describeEn: function (nextLv) {
-        return nextLv % 2 === 0
-          ? '+45% projectile damage, +16% range & +1 pierce'
-          : '+45% projectile damage and +16% targeting range';
+        return nextLv === 4
+          ? '+22% projectile damage, +7% range & +1 pierce'
+          : '+22% projectile damage and +7% targeting range';
       },
       apply: function (stats, nextLv) {
-        stats.damage = Math.round(stats.damage * 1.45);
-        stats.range = Math.round(stats.range * 1.16);
-        if (nextLv % 2 === 0) {
+        stats.damage = Math.round(stats.damage * 1.22);
+        stats.range = Math.min(280, Math.round(stats.range * 1.07));
+        if (nextLv === 4) {
           stats.pierceCount = (stats.pierceCount || 0) + 1;
         }
       }
@@ -147,12 +143,12 @@
       color: '#22e58b',
       maxLevel: 3,
       icon: 'shield',
-      describe: function () { return '+45 HP máx, cura 50% HP, +2.4 HP/s y +30 Escudo Orbital'; },
-      describeEn: function () { return '+45 max HP, heals 50% HP, +2.4 HP/s & +30 Orbital Shield'; },
+      describe: function () { return '+45 HP máx, cura 35% HP, +1.2 HP/s y +30 Escudo Orbital'; },
+      describeEn: function () { return '+45 max HP, heals 35% HP, +1.2 HP/s & +30 Orbital Shield'; },
       apply: function (stats) {
         stats.maxHp += 45;
-        stats.hpRegen = Number((stats.hpRegen + 2.4).toFixed(2));
-        return { healAmount: Math.round(stats.maxHp * 0.50), shieldGain: 30 };
+        stats.hpRegen = Number((stats.hpRegen + 1.2).toFixed(2));
+        return { healAmount: Math.round(stats.maxHp * 0.35), shieldGain: 30 };
       }
     },
     {
@@ -162,12 +158,12 @@
       color: '#ff9e2c',
       maxLevel: 3,
       icon: 'bolt',
-      describe: function () { return '+48% carga y +42% daño Ultimate (+50% energía ya)'; },
-      describeEn: function () { return '+48% charge rate, +42% Ultimate damage (+50% energy now)'; },
+      describe: function () { return '+24% carga y +22% daño Ultimate (+30% energía ya)'; },
+      describeEn: function () { return '+24% charge rate, +22% Ultimate damage (+30% energy now)'; },
       apply: function (stats) {
-        stats.ultimateChargeRate = Number((stats.ultimateChargeRate * 1.48).toFixed(3));
-        stats.ultimatePower = Number((stats.ultimatePower * 1.42).toFixed(3));
-        return { ultEnergyGain: 50 };
+        stats.ultimateChargeRate = Number((stats.ultimateChargeRate * 1.24).toFixed(3));
+        stats.ultimatePower = Number((stats.ultimatePower * 1.22).toFixed(3));
+        return { ultEnergyGain: 30 };
       }
     },
     {
@@ -178,21 +174,21 @@
       maxLevel: 3,
       icon: 'drone',
       describe: function (nextLv) {
-        if (nextLv === 1) return 'Despliega un dron aliado 3D con láser potente y recolector';
-        if (nextLv === 2) return '+55% daño láser del dron y cadencia acelerada';
-        return '+60% daño láser, fuego ultrarrápido y +22% radio de imán';
+        if (nextLv === 1) return 'Despliega un dron aliado 3D con láser táctico y recolector';
+        if (nextLv === 2) return '+38% daño láser del dron y cadencia acelerada';
+        return '+38% daño láser, cadencia rápida y +12% radio de imán';
       },
       describeEn: function (nextLv) {
-        if (nextLv === 1) return 'Deploys a 3D ally drone with heavy auto-laser & gem sweep';
-        if (nextLv === 2) return '+55% drone laser damage & accelerated lock-on fire';
-        return '+60% laser damage, rapid fire & +22% crystal magnet';
+        if (nextLv === 1) return 'Deploys a 3D ally drone with tactical laser & gem sweep';
+        if (nextLv === 2) return '+38% drone laser damage & accelerated lock-on fire';
+        return '+38% laser damage, rapid fire & +12% crystal magnet';
       },
       apply: function (stats, nextLv) {
         stats.droneLevel = nextLv;
-        stats.droneDamage = nextLv === 1 ? 28 : Math.round(stats.droneDamage * (nextLv === 2 ? 1.55 : 1.60));
-        stats.droneFireRate = Number((1.85 + (nextLv - 1) * 0.80).toFixed(2));
+        stats.droneDamage = nextLv === 1 ? 16 : Math.round(stats.droneDamage * 1.38);
+        stats.droneFireRate = Number((1.3 + (nextLv - 1) * 0.4).toFixed(2));
         if (nextLv === 3) {
-          stats.magnetRadius = Math.round(stats.magnetRadius * 1.22);
+          stats.magnetRadius = Math.min(165, Math.round(stats.magnetRadius * 1.12));
         }
       }
     }
@@ -205,11 +201,11 @@
       nameEn: 'Tesla Ring',
       shortTag: 'EVOLUCIÓN DORADA',
       requires: ['orbitals', 'ultimate_reactor'],
-      minLevel: 2,
+      minLevel: 3,
       color: '#ffd166',
       icon: 'tesla',
-      description: 'Arcos eléctricos constantes entre tus orbes orbitales (+1 orbe y +30% daño orbital)',
-      descriptionEn: 'Constant lightning arcs between your orbital orbs (+1 orb & +30% orb damage)'
+      description: 'Arcos eléctricos constantes entre tus orbes orbitales (+1 orbe y +20% daño orbital)',
+      descriptionEn: 'Constant lightning arcs between your orbital orbs (+1 orb & +20% orb damage)'
     },
     {
       id: 'evo_cluster_rain',
@@ -217,11 +213,11 @@
       nameEn: 'Cluster Rain',
       shortTag: 'EVOLUCIÓN DORADA',
       requires: ['multishot', 'blast_crit'],
-      minLevel: 2,
+      minLevel: 3,
       color: '#ffd166',
       icon: 'cluster',
-      description: 'Tus disparos se transforman en misiles dorados que fragmentan 4 micro-bombas explosivas',
-      descriptionEn: 'Shots transform into golden missiles that split into 4 explosive micro-bombs'
+      description: 'Tus disparos se transforman en misiles dorados que fragmentan 3 micro-bombas explosivas',
+      descriptionEn: 'Shots transform into golden missiles that split into 3 explosive micro-bombs'
     },
     {
       id: 'evo_hyper_beam',
@@ -229,7 +225,7 @@
       nameEn: 'Hyper-Beam Cannon',
       shortTag: 'EVOLUCIÓN DORADA',
       requires: ['fire_rate', 'damage_range'],
-      minLevel: 2,
+      minLevel: 3,
       color: '#ffd166',
       icon: 'hyperbeam',
       description: 'Disparo principal convertido en rayo perforante continuo que atraviesa filas enemigas',
@@ -241,7 +237,7 @@
       nameEn: 'Singularity Vortex',
       shortTag: 'EVOLUCIÓN DORADA',
       requires: ['mobility_magnet', 'blast_crit'],
-      minLevel: 2,
+      minLevel: 3,
       color: '#d896ff',
       icon: 'singularity',
       description: 'Explosiones abren micro-agujeros negros que atraen y aplastan al enjambre cercano',
@@ -253,7 +249,7 @@
       nameEn: 'Cryo-Aegis Drone',
       shortTag: 'EVOLUCIÓN DORADA',
       requires: ['escort_drone', 'orbitals'],
-      minLevel: 2,
+      minLevel: 3,
       color: '#7ef3ff',
       icon: 'cryoshield',
       description: 'Barrera glacial recargable que bloquea 1 golpe y congela atacantes + doble láser criogénico',
@@ -266,20 +262,20 @@
       maxHp: 100,
       hpRegen: 0.4,
       moveSpeed: 158,
-      fireRate: 2.35, // shots per second
-      damage: 24,
-      range: 255,
+      fireRate: 2.15, // shots per second
+      damage: 20,
+      range: 210,
       projectileSpeed: 490,
       projectileCount: 1,
       spreadAngle: 0.14,
-      magnetRadius: 88,
+      magnetRadius: 72,
       orbCount: 0,
       orbRadius: 56,
-      orbDamage: 22,
+      orbDamage: 18,
       orbSpeed: 3.0,
       droneLevel: 0,
-      droneDamage: 18,
-      droneFireRate: 1.4,
+      droneDamage: 16,
+      droneFireRate: 1.3,
       explosionRadius: 0,
       critChance: 0.08,
       critMultiplier: 1.85,
@@ -302,7 +298,7 @@
 
   function xpForLevel(level) {
     const lv = Math.max(1, Math.floor(level));
-    return Math.round(42 + (lv - 1) * 34 + Math.pow(lv - 1, 1.62) * 14);
+    return Math.round(42 + (lv - 1) * 48 + Math.pow(lv - 1, 1.82) * 24);
   }
 
   function getUpgradeReqLevel(levels, reqId) {
@@ -405,38 +401,38 @@
     if (upgradeId === 'evo_tesla_ring') {
       nextEvos.evo_tesla_ring = true;
       nextStats.evoTeslaRing = true;
-      nextStats.orbCount = Math.max(3, (nextStats.orbCount || 0) + 1);
-      nextStats.orbDamage = Math.round((nextStats.orbDamage || 24) * 1.3);
+      nextStats.orbCount = Math.min(5, Math.max(3, (nextStats.orbCount || 0) + 1));
+      nextStats.orbDamage = Math.round((nextStats.orbDamage || 18) * 1.20);
       nextStats.orbSpeed = Number(((nextStats.orbSpeed || 3.0) * 1.15).toFixed(2));
       return { stats: nextStats, upgradeLevels: nextLevels, ownedEvolutions: nextEvos, healAmount: Math.round(nextStats.maxHp * 0.15) };
     }
     if (upgradeId === 'evo_cluster_rain') {
       nextEvos.evo_cluster_rain = true;
       nextStats.evoClusterRain = true;
-      nextStats.explosionRadius = Math.max(58, (nextStats.explosionRadius || 48) + 14);
-      nextStats.damage = Math.round((nextStats.damage || 24) * 1.18);
+      nextStats.explosionRadius = Math.min(86, Math.max(52, (nextStats.explosionRadius || 46) + 10));
+      nextStats.damage = Math.round((nextStats.damage || 20) * 1.10);
       return { stats: nextStats, upgradeLevels: nextLevels, ownedEvolutions: nextEvos, healAmount: Math.round(nextStats.maxHp * 0.15) };
     }
     if (upgradeId === 'evo_hyper_beam') {
       nextEvos.evo_hyper_beam = true;
       nextStats.evoHyperBeam = true;
-      nextStats.range = Math.round((nextStats.range || 255) * 1.24);
-      nextStats.damage = Math.round((nextStats.damage || 24) * 1.22);
+      nextStats.range = Math.min(285, Math.round((nextStats.range || 210) * 1.12));
+      nextStats.damage = Math.round((nextStats.damage || 20) * 1.12);
       return { stats: nextStats, upgradeLevels: nextLevels, ownedEvolutions: nextEvos, healAmount: Math.round(nextStats.maxHp * 0.15) };
     }
     if (upgradeId === 'evo_singularity') {
       nextEvos.evo_singularity = true;
       nextStats.evoSingularity = true;
-      nextStats.explosionRadius = Math.max(66, (nextStats.explosionRadius || 48) + 18);
-      nextStats.magnetRadius = Math.round((nextStats.magnetRadius || 88) * 1.2);
+      nextStats.explosionRadius = Math.min(90, Math.max(54, (nextStats.explosionRadius || 46) + 12));
+      nextStats.magnetRadius = Math.min(170, Math.round((nextStats.magnetRadius || 72) * 1.10));
       return { stats: nextStats, upgradeLevels: nextLevels, ownedEvolutions: nextEvos, healAmount: Math.round(nextStats.maxHp * 0.15) };
     }
     if (upgradeId === 'evo_cryo_aegis') {
       nextEvos.evo_cryo_aegis = true;
       nextStats.evoCryoAegis = true;
-      nextStats.droneLevel = Math.max(2, nextStats.droneLevel || 0);
-      nextStats.droneDamage = Math.round((nextStats.droneDamage || 24) * 1.35);
-      nextStats.droneFireRate = Number(((nextStats.droneFireRate || 1.8) * 1.25).toFixed(2));
+      nextStats.droneLevel = Math.max(3, nextStats.droneLevel || 0);
+      nextStats.droneDamage = Math.round((nextStats.droneDamage || 22) * 1.22);
+      nextStats.droneFireRate = Number(((nextStats.droneFireRate || 1.7) * 1.15).toFixed(2));
       return { stats: nextStats, upgradeLevels: nextLevels, ownedEvolutions: nextEvos, healAmount: Math.round(nextStats.maxHp * 0.2) };
     }
 
@@ -475,18 +471,18 @@
   function getWaveProfile(elapsedSec) {
     const t = Math.max(0, elapsedSec);
     const waveNumber = Math.floor(t / 25) + 1;
-    // Opening 10s are calm & readable; ramps steadily across spawn rate, density, hp & speed
+    // Opening seconds remain readable, then ramp pressure steadily across spawn rate, density, hp & speed
     const difficulty = t / 60;
-    const spawnInterval = Math.max(0.24, 1.28 - difficulty * 0.36);
-    const maxEnemies = Math.min(78, Math.round(14 + t * 0.42));
-    const hpScale = 1 + difficulty * 0.65 + Math.pow(difficulty, 1.35) * 0.25;
-    const speedScale = Math.min(1.55, 1 + difficulty * 0.14);
+    const spawnInterval = Math.max(0.20, 1.22 - difficulty * 0.42);
+    const maxEnemies = Math.min(92, Math.round(16 + t * 0.52));
+    const hpScale = 1 + difficulty * 1.05 + Math.pow(difficulty, 1.55) * 0.65;
+    const speedScale = Math.min(1.72, 1 + difficulty * 0.18);
 
     // Archetype weights unlock cleanly over time
-    const wSwarmer = Math.max(0.32, 0.84 - difficulty * 0.14);
-    const wTank = t < 12 ? 0.08 : Math.min(0.26, 0.14 + difficulty * 0.05);
-    const wShooter = t < 20 ? 0 : Math.min(0.24, 0.10 + (t - 20) * 0.0025);
-    const wCharger = t < 40 ? 0 : Math.min(0.22, 0.09 + (t - 40) * 0.0025);
+    const wSwarmer = Math.max(0.26, 0.80 - difficulty * 0.16);
+    const wTank = t < 12 ? 0.08 : Math.min(0.28, 0.15 + difficulty * 0.06);
+    const wShooter = t < 20 ? 0 : Math.min(0.28, 0.12 + (t - 20) * 0.003);
+    const wCharger = t < 40 ? 0 : Math.min(0.26, 0.10 + (t - 40) * 0.003);
     const total = wSwarmer + wTank + wShooter + wCharger;
 
     return {
@@ -1845,7 +1841,7 @@
     let deltaLabel = '';
     let callout = '';
     if (upgradeId === 'fire_rate') {
-      deltaLabel = (isEn ? 'Rate ' : 'Cadencia ') + curStats.fireRate.toFixed(1) + '/s -> ' + next.fireRate.toFixed(1) + '/s' + (nextLv === 3 ? (isEn ? ' · +1 Pierce' : ' · +1 Perf.') : '');
+      deltaLabel = (isEn ? 'Rate ' : 'Cadencia ') + curStats.fireRate.toFixed(1) + '/s -> ' + next.fireRate.toFixed(1) + '/s' + (nextLv === 4 ? (isEn ? ' · +1 Pierce' : ' · +1 Perf.') : '');
       callout = (isEn ? 'FIRE RATE ' : 'CADENCIA ') + next.fireRate.toFixed(1) + '/s!';
     } else if (upgradeId === 'multishot') {
       deltaLabel = (isEn ? 'Volley ' : 'Disparos ') + curStats.projectileCount + ' -> ' + next.projectileCount;
@@ -1858,18 +1854,18 @@
       callout = (isEn ? 'BLAST ' : 'EXPLOSIÓN ') + next.explosionRadius + 'px!';
     } else if (upgradeId === 'mobility_magnet') {
       const oldCd = Number((curStats.dashCooldown || 2.35).toFixed(2));
-      const newCd = Number((next.dashCooldown || 1.83).toFixed(2));
+      const newCd = Number((next.dashCooldown || 2.02).toFixed(2));
       deltaLabel = 'Dash ' + oldCd + 's -> ' + newCd + 's · ' + (isEn ? 'Mag ' : 'Imán ') + next.magnetRadius;
       callout = 'DASH ' + newCd + 's!';
     } else if (upgradeId === 'plasma_power') {
-      deltaLabel = (isEn ? 'DMG ' : 'Daño ') + curStats.damage + ' -> ' + next.damage + (nextLv % 2 === 0 ? (isEn ? ' · +1 Pierce' : ' · +1 Perf.') : '');
+      deltaLabel = (isEn ? 'DMG ' : 'Daño ') + curStats.damage + ' -> ' + next.damage + (nextLv === 4 ? (isEn ? ' · +1 Pierce' : ' · +1 Perf.') : '');
       callout = (isEn ? 'DMG ' : 'DAÑO ') + next.damage + '!';
     } else if (upgradeId === 'hull_regen') {
       deltaLabel = 'HP ' + curStats.maxHp + ' -> ' + next.maxHp + ' · +30 ' + (isEn ? 'Shield' : 'Escudo');
       callout = '+45 HP · +30 ' + (isEn ? 'SHIELD!' : 'ESCUDO!');
     } else if (upgradeId === 'ultimate_reactor') {
-      deltaLabel = (isEn ? 'Ult ' : 'Ulti ') + 'x' + curStats.ultimateChargeRate.toFixed(1) + ' -> x' + next.ultimateChargeRate.toFixed(1) + ' · +50% ' + (isEn ? 'Now' : 'Ya');
-      callout = '+50% ' + (isEn ? 'ULT CHARGE!' : 'CARGA ULTI!');
+      deltaLabel = (isEn ? 'Ult ' : 'Ulti ') + 'x' + curStats.ultimateChargeRate.toFixed(1) + ' -> x' + next.ultimateChargeRate.toFixed(1) + ' · +30% ' + (isEn ? 'Now' : 'Ya');
+      callout = '+30% ' + (isEn ? 'ULT CHARGE!' : 'CARGA ULTI!');
     } else if (upgradeId === 'escort_drone') {
       deltaLabel = (isEn ? 'Drone ' : 'Dron ') + (curLv === 0 ? 'OFF -> ' : curStats.droneDamage + ' -> ') + next.droneDamage + (isEn ? ' DMG' : ' DAÑO');
       callout = (isEn ? 'DRONE LV ' : 'DRON NV ') + nextLv + '!';
@@ -3336,7 +3332,7 @@
     const magnetRank = (m.upgrades && m.upgrades.magnet) || 0;
     const rerollRank = (m.upgrades && m.upgrades.reroll) || 0;
     stats.maxHp += armorRank * 12;
-    stats.magnetRadius = Math.round(stats.magnetRadius * (1 + magnetRank * 0.14));
+    stats.magnetRadius = Math.min(165, Math.round(stats.magnetRadius * (1 + magnetRank * 0.14)));
     stats.rerollsLeft = 1 + rerollRank;
 
     // Orbital Empire Research Technologies & Fleet Escorts & Spied Sector Intel

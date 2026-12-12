@@ -1713,6 +1713,7 @@
   let slowMoTimer = 0;
   let slowMoFlash = 0;
   let lastTapTimeMs = 0;
+  let playerStillTimer = 0;
 
   const camera = {
     x: 0,
@@ -3365,6 +3366,7 @@
     dashGhosts = [];
     slowMoTimer = 0;
     slowMoFlash = 0;
+    playerStillTimer = 0;
     dashCount = 0;
     perfectDodgeCount = 0;
 
@@ -3377,7 +3379,7 @@
     elapsedTime = 0;
     kills = 0;
     currentWave = 1;
-    spawnTimer = 0.55;
+    spawnTimer = 0.72;
     nextBossTime = activeMode === 'campaign' ? activeSector.bossTimeSec : (activeMode === 'defense' ? 110 : 55);
     bossCount = 0;
     bossesKilledThisRun = 0;
@@ -3432,9 +3434,9 @@
     for (let i = 0; i < MAX_FLOAT_TEXTS; i++) floatTexts[i].active = false;
     for (let i = 0; i < TRAIL_LEN; i++) playerTrail[i].valid = false;
 
-    // Seed 5 initial swarmers + 5 destructible asteroids around arena for immediate opening action
-    for (let i = 0; i < 5; i++) {
-      spawnEnemyAtEdge('swarmer', 1, 1, (i * Math.PI * 2) / 5 + 0.35, { spawnDist: 175 });
+    // Seed 4 initial swarmers + 5 destructible asteroids around arena
+    for (let i = 0; i < 4; i++) {
+      spawnEnemyAtEdge('swarmer', 1, 1, (i * Math.PI * 2) / 4 + 0.35, { spawnDist: 195 });
     }
     for (let a = 0; a < 5; a++) {
       const ang = (a / 5) * Math.PI * 2 + 0.35;
@@ -4554,14 +4556,31 @@
     spawnFloatText(planet.x, planet.y - planet.coreRadius - 14, isEnOv ? 'OVERLOAD 8s' : 'SOBRECARGA 8s', '#ffd166', true);
   }
 
+  function isOnScreen(x, y, marginX, marginY) {
+    return Math.abs(x - camera.x) <= viewW * (marginX || 0.50) &&
+      Math.abs(y - camera.y) <= viewH * (marginY || 0.48);
+  }
+
+  function getTargetableEnemies() {
+    const out = [];
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dead || e.hp <= 0) continue;
+      if (e.type === 'boss' && e.bossIntroTimer > 0) continue;
+      if (!isOnScreen(e.x, e.y, 0.50, 0.48)) continue;
+      out.push(e);
+    }
+    return out;
+  }
+
   function spawnEnemyAtEdge(type, hpScale, speedScale, fixedAngle, opts) {
     const options = opts || {};
     const angle = typeof fixedAngle === 'number' ? fixedAngle : Math.random() * Math.PI * 2;
     const halfDiag = typeof options.spawnDist === 'number'
       ? options.spawnDist
       : (Math.hypot(viewW * 0.52, viewH * 0.52) + 46);
-    const x = player.x + Math.cos(angle) * halfDiag;
-    const y = player.y + Math.sin(angle) * halfDiag;
+    let x = player.x + Math.cos(angle) * halfDiag;
+    let y = player.y + Math.sin(angle) * halfDiag;
 
     let baseHp = 26;
     let speed = 82;
@@ -4594,18 +4613,20 @@
       damage = 18;
       xpValue = 8;
       color = '#9dff1a';
-      kbResist = 0.65;
+      kbResist = 0.45;
     } else if (type === 'boss') {
       bossCount += 1;
       baseHp = options.isSectorBoss
-        ? (540 + (activeSector.index - 1) * 280)
-        : (460 + (bossCount - 1) * 340);
+        ? (1650 + (activeSector.index - 1) * 750)
+        : (1450 + (bossCount - 1) * 850);
       speed = 58;
       radius = 31;
       damage = 24;
       xpValue = 45;
       color = options.isSectorBoss ? (activeSector.accent || '#ff2957') : '#ff2957';
       kbResist = 0.08;
+      x = player.x + (Math.random() - 0.5) * 70;
+      y = player.y - viewH * 0.46;
     }
 
     const maxHp = Math.round(baseHp * hpScale);
@@ -4617,7 +4638,7 @@
       : '';
     let shieldNodes = null;
     if (type === 'boss') {
-      const nodeHp = Math.max(45, Math.round(maxHp * 0.14));
+      const nodeHp = Math.max(120, Math.round(maxHp * 0.14));
       shieldNodes = [0, 1, 2, 3].map(function (idx) {
         return {
           angleOffset: (idx / 4) * Math.PI * 2,
@@ -4658,6 +4679,8 @@
       bossTier: type === 'boss' ? bossCount : 0,
       bossPhase: 1,
       bossPatternToggle: 0,
+      bossIntroTimer: type === 'boss' ? 1.6 : 0,
+      bossTargetOffsetY: type === 'boss' ? (-viewH * 0.24) : 0,
       isSectorBoss: Boolean(options.isSectorBoss),
       bossName: bossName,
       bossMesh: type === 'boss' ? ((options.isSectorBoss && activeSector && activeSector.bossMesh) || 'octahedron') : null,
@@ -4668,13 +4691,9 @@
     if (type === 'boss') {
       SoundFX.bossWarn();
       Haptics.boss();
-      addShake(0.48);
-      showAlert(
-        options.isSectorBoss
-          ? ((lang === 'en' ? 'SECTOR BOSS: ' : '¡JEFE DE SECTOR: ') + bossName + '!')
-          : (lang === 'en' ? 'ELITE BOSS DETECTED!' : '¡JEFE DE ÉLITE DETECTADO!'),
-        3.2
-      );
+      addShake(0.45);
+      spawnShockwave(x, y, 110, color, 0.45, 4);
+      showAlert((lang === 'en' ? 'WARNING: ' : '¡ALERTA: ') + bossName + '!', 2.6);
     }
   }
 
@@ -4859,17 +4878,52 @@
     return true;
   }
 
-  function damageEnemy(enemy, rawBaseDmg, knockDirX, knockDirY, knockForce, isSplash, fromUltimate, sourceKey) {
+  function damageEnemy(enemy, rawBaseDmg, knockDirX, knockDirY, knockForce, isSplash, fromUltimate, sourceKey, suppressProcs) {
     if (enemy.dead) return;
+    if (enemy.type === 'boss' && (enemy.bossIntroTimer > 0 || !isOnScreen(enemy.x, enemy.y, 0.52, 0.50))) {
+      return;
+    }
     const res = Logic.computeHitDamage(rawBaseDmg, stats.critChance, stats.critMultiplier);
-    const dmg = isSplash ? Math.max(1, Math.round(res.damage * 0.65)) : res.damage;
+    let dmg = isSplash ? Math.max(1, Math.round(res.damage * 0.38)) : res.damage;
+
+    if (enemy.type === 'boss' && enemy.shieldNodes) {
+      let aliveNode = null;
+      for (let sn = 0; sn < enemy.shieldNodes.length; sn++) {
+        if (enemy.shieldNodes[sn].hp > 0) {
+          aliveNode = enemy.shieldNodes[sn];
+          break;
+        }
+      }
+      if (aliveNode) {
+        if (sourceKey !== 'main') {
+          const shieldDmg = Math.max(1, Math.round(dmg * 0.50));
+          aliveNode.hp -= shieldDmg;
+          aliveNode.flash = 0.1;
+          if (aliveNode.hp <= 0) {
+            const sAng = (enemy.shieldAngle || 0) + aliveNode.angleOffset;
+            const sRad = enemy.radius + 17;
+            const sx = enemy.x + Math.cos(sAng) * sRad;
+            const sy = enemy.y + Math.sin(sAng) * sRad;
+            SoundFX.explosion();
+            Haptics.crit();
+            addShake(0.32);
+            grantUltimateEnergy(30);
+            spawnShockwave(sx, sy, 48, '#ffd166', 0.28, 3.0);
+            spawnBurst(sx, sy, '#ffd166', 14, 55, 175, 2, 3.8, 0.34);
+            spawnFloatText(sx, sy - 10, getActiveLang() === 'en' ? 'SHIELD BROKEN!' : '¡ESCUDO ROTO!', '#ffd166', true);
+          }
+        }
+        dmg = Math.max(1, Math.round(dmg * 0.35));
+      }
+    }
+
     enemy.hp -= dmg;
     enemy.hitFlash = 0.065;
 
     const dmgSrc = sourceKey || (fromUltimate ? 'ult_nova' : (isSplash ? 'blast' : 'main'));
     damageLog[dmgSrc] = (damageLog[dmgSrc] || 0) + dmg;
 
-    const kb = knockForce * enemy.kbResist;
+    const kb = knockForce * enemy.kbResist * (fromUltimate ? 1 : 0.68);
     enemy.kx += knockDirX * kb;
     enemy.ky += knockDirY * kb;
 
@@ -4904,7 +4958,7 @@
     }
 
     // Splash explosion from Núcleo Explosivo upgrade
-    if (!isSplash && !fromUltimate && stats.explosionRadius > 0) {
+    if (!isSplash && !fromUltimate && !suppressProcs && stats.explosionRadius > 0) {
       spawnShockwave(enemy.x, enemy.y, stats.explosionRadius, '#ffaa22', 0.22, 2.5);
       spawnBurst(enemy.x, enemy.y, '#ffaa22', 8, 55, 165, 2, 3.8, 0.26);
       if (res.isCrit) SoundFX.explosion();
@@ -4917,28 +4971,28 @@
         const dSq = sdx * sdx + sdy * sdy;
         if (dSq <= rSq) {
           const sd = Math.sqrt(dSq) || 1;
-          damageEnemy(other, rawBaseDmg, sdx / sd, sdy / sd, 90, true, false, 'blast');
+          damageEnemy(other, rawBaseDmg, sdx / sd, sdy / sd, 90, true, false, 'blast', true);
         }
       }
     }
 
     // Golden Evolution: Vórtice Singularidad opens a mini black hole pulling & crushing enemies
-    if (!isSplash && !fromUltimate && stats.evoSingularity && singularities.length < 4 && (res.isCrit || Math.random() < 0.22)) {
+    if (!isSplash && !fromUltimate && !suppressProcs && stats.evoSingularity && singularities.length < 2 && ((res.isCrit && Math.random() < 0.25) || Math.random() < 0.08)) {
       singularities.push({
         x: enemy.x,
         y: enemy.y,
-        radius: 90,
-        life: 2.5,
-        maxLife: 2.5,
-        tickCd: 0.22
+        radius: 76,
+        life: 2.2,
+        maxLife: 2.2,
+        tickCd: 0.42
       });
-      spawnShockwave(enemy.x, enemy.y, 72, '#c06cff', 0.28, 3.0);
+      spawnShockwave(enemy.x, enemy.y, 64, '#c06cff', 0.26, 2.8);
     }
 
-    // Golden Evolution: Lluvia de Racimo spawns 4 radial fragmenting sub-munitions
-    if (!isSplash && !fromUltimate && stats.evoClusterRain && clusterBombs.length < 36) {
-      for (let c = 0; c < 4; c++) {
-        const cAng = (c / 4) * Math.PI * 2 + Math.random() * 0.45;
+    // Golden Evolution: Lluvia de Racimo spawns 3 radial fragmenting sub-munitions
+    if (!isSplash && !fromUltimate && !suppressProcs && stats.evoClusterRain && clusterBombs.length < 24) {
+      for (let c = 0; c < 3; c++) {
+        const cAng = (c / 3) * Math.PI * 2 + Math.random() * 0.45;
         const spd = 120 + Math.random() * 65;
         clusterBombs.push({
           x: enemy.x,
@@ -4946,8 +5000,8 @@
           vx: Math.cos(cAng) * spd,
           vy: Math.sin(cAng) * spd,
           life: 0.26 + Math.random() * 0.1,
-          damage: Math.round(stats.damage * 0.72),
-          radius: 52
+          damage: Math.round(stats.damage * 0.45),
+          radius: 44
         });
       }
     }
@@ -5031,7 +5085,7 @@
       maxLife: 0.24
     });
 
-    const comboXpBonus = 1 + (comboState.multiplier - 1) * 0.08;
+    const comboXpBonus = 1 + (comboState.multiplier - 1) * 0.03;
     if (enemy.type === 'boss') {
       for (let i = 0; i < 8; i++) {
         const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.3;
@@ -5050,12 +5104,9 @@
     } else {
       const gemColor = enemy.xpValue >= 10 ? '#ffd166' : (enemy.xpValue >= 7 ? '#38ff8c' : '#00f5d4');
       const gemSize = enemy.xpValue >= 10 ? 6.5 : (enemy.xpValue >= 7 ? 5.5 : 4.5);
-      const earlyXpMult = elapsedTime < 35 ? (player.level === 1 ? 1.45 : (player.level === 2 ? 1.2 : 1)) : 1;
-      spawnGem(enemy.x, enemy.y, Math.max(1, Math.round(enemy.xpValue * comboXpBonus * earlyXpMult)), gemColor, gemSize);
+      spawnGem(enemy.x, enemy.y, Math.max(1, Math.round(enemy.xpValue * comboXpBonus)), gemColor, gemSize);
 
-      if (enemy.type === 'tank' && Math.random() < 0.08) {
-        pickups.push({ x: enemy.x - 10, y: enemy.y + 8, kind: 'chest', life: 24 });
-      } else if (enemy.type === 'tank' && !stats.noHealActive && player.hp < stats.maxHp * 0.85 && Math.random() < 0.28) {
+      if (enemy.type === 'tank' && !stats.noHealActive && player.hp < stats.maxHp * 0.75 && Math.random() < 0.16) {
         pickups.push({ x: enemy.x + 12, y: enemy.y - 6, kind: 'heal', amount: 22, life: 18 });
       }
     }
@@ -5088,7 +5139,7 @@
 
     // Golden Evolution: Cañón Hiper-Haz fires piercing golden-cyan continuous rail beams
     if (stats.evoHyperBeam) {
-      const beamLen = stats.range + 150;
+      const beamLen = Math.min(295, stats.range + 30);
       const beamHalfW = 14;
       const dirX = Math.cos(baseAngle);
       const dirY = Math.sin(baseAngle);
@@ -5101,11 +5152,13 @@
         life: 0.16,
         maxLife: 0.16
       });
+      let hyperProcUsed = false;
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
-        if (e.dead) continue;
+        if (e.dead || !isOnScreen(e.x, e.y, 0.50, 0.48)) continue;
         if (Logic.isPointOnBeam(player, baseAngle, beamLen, beamHalfW, e, e.radius)) {
-          damageEnemy(e, Math.round(stats.damage * 1.12), dirX, dirY, 75, false, false, 'evo_hyper_beam');
+          damageEnemy(e, Math.round(stats.damage * 0.85), dirX, dirY, 75, false, false, 'evo_hyper_beam', hyperProcUsed);
+          hyperProcUsed = true;
         }
       }
       for (let a = 0; a < asteroids.length; a++) {
@@ -5349,6 +5402,28 @@
 
     elapsedTime += simDt;
     comboState = Logic.stepComboState(comboState, simDt);
+
+    // Anti-camping lock-on strike: forces active movement & dodging after 18s if standing still
+    if (elapsedTime > 18) {
+      if (Math.hypot(player.vx, player.vy) < 32 && dashState.activeTimer <= 0) {
+        playerStillTimer += simDt;
+        if (playerStillTimer >= 2.4) {
+          playerStillTimer = 0.8;
+          SoundFX.enemyTelegraph();
+          meteors.push({
+            x: player.x,
+            y: player.y,
+            radius: 52,
+            timer: 0.95,
+            maxTimer: 0.95,
+            damage: 24,
+            isStrike: true
+          });
+        }
+      } else {
+        playerStillTimer = Math.max(0, playerStillTimer - simDt * 2.2);
+      }
+    }
 
     // Cryo-Aegis frost shield recharge
     if (stats.evoCryoAegis && !cryoAegis.ready) {
@@ -5796,8 +5871,8 @@
             saveMetaState();
             spawnShockwave(bc.x, bc.y, 120, '#ffd166', 0.42, 4.5);
             spawnBurst(bc.x, bc.y, '#ffd166', 24, 65, 220, 2.2, 4.6, 0.45);
-            spawnFloatText(bc.x, bc.y - 18, getActiveLang() === 'en' ? '+25 CR · CHEST!' : '+25 CR · ¡COFRE!', '#ffd166', true);
-            openChestRoulette(true);
+            spawnFloatText(bc.x, bc.y - 18, getActiveLang() === 'en' ? '+25 CR · UPGRADE!' : '+25 CR · ¡MEJORA!', '#ffd166', true);
+            openLevelUpDraft(true);
             return;
           }
         }
@@ -5817,7 +5892,7 @@
         spawnShockwave(mt.x, mt.y, mt.radius, '#ff7b29', 0.3, 3.2);
         spawnBurst(mt.x, mt.y, '#ff7b29', 14, 45, 165, 2, 4, 0.34);
         if (Math.hypot(player.x - mt.x, player.y - mt.y) <= mt.radius + player.radius * 0.5) {
-          damagePlayer(18);
+          damagePlayer(mt.damage || 18);
           if (gameState !== 'playing') return;
         }
         for (let j = 0; j < enemies.length; j++) {
@@ -5833,7 +5908,8 @@
     }
 
     // Smart Priority Auto-Fire (boosted inside Ion Storm planets AND during Golden Overdrive!)
-    lockedTarget = Logic.findPriorityTarget(player, enemies, stats.range);
+    const targetPool = getTargetableEnemies();
+    lockedTarget = Logic.findPriorityTarget(player, targetPool, stats.range);
     player.fireCooldown -= simDt;
     const overdriveFireMult = comboState.overdriveTimer > 0 ? 1.25 : 1.0;
     if (lockedTarget && player.fireCooldown <= 0) {
@@ -5855,21 +5931,21 @@
       // Drone pulls nearby gems toward player
       for (let gi = 0; gi < gems.length; gi++) {
         const gm = gems[gi];
-        if (!gm.magnetized && Math.hypot(gm.x - droneState.x, gm.y - droneState.y) <= 72) {
+        if (!gm.magnetized && Math.hypot(gm.x - droneState.x, gm.y - droneState.y) <= 52) {
           gm.magnetized = true;
         }
       }
       droneState.fireCd -= simDt;
       if (droneState.fireCd <= 0) {
-        const dTarget = Logic.findPriorityTarget(droneState, enemies, 260);
+        const dTarget = Logic.findPriorityTarget(droneState, targetPool, 185);
         if (dTarget) {
           const isCryoDrone = Boolean(stats.evoCryoAegis);
-          const dRate = (stats.droneFireRate || 1.6) * (isCryoDrone ? 1.35 : 1);
+          const dRate = (stats.droneFireRate || 1.3) * (isCryoDrone ? 1.35 : 1);
           droneState.fireCd = 1 / dRate;
           const ddx = dTarget.x - droneState.x;
           const ddy = dTarget.y - droneState.y;
           const dd = Math.hypot(ddx, ddy) || 1;
-          const dDmg = Math.round((stats.droneDamage || 18) * (isCryoDrone ? 1.3 : 1));
+          const dDmg = Math.round((stats.droneDamage || 16) * (isCryoDrone ? 1.3 : 1));
           damageEnemy(dTarget, dDmg, ddx / dd, ddy / dd, 70, false, false, isCryoDrone ? 'evo_cryo_aegis' : 'drone');
           if (isCryoDrone && !dTarget.dead) {
             dTarget.freezeTimer = Math.max(dTarget.freezeTimer || 0, 1.1);
@@ -5902,14 +5978,14 @@
       }
       wm.fireCd -= simDt;
       if (wm.fireCd <= 0) {
-        const wTarget = Logic.findPriorityTarget(wm, enemies, isCruiser ? 310 : 250);
+        const wTarget = Logic.findPriorityTarget(wm, targetPool, isCruiser ? 215 : 175);
         if (wTarget) {
-          wm.fireCd = isCruiser ? 1.25 : 0.72;
+          wm.fireCd = isCruiser ? 1.85 : 1.15;
           const wdx = wTarget.x - wm.x;
           const wdy = wTarget.y - wm.y;
           const wd = Math.hypot(wdx, wdy) || 1;
           wm.heading = Math.atan2(wdy, wdx);
-          const wDmg = Math.round((isCruiser ? 32 : 12) * (1 + (stats.damage / 24) * 0.35));
+          const wDmg = Math.round((isCruiser ? 22 : 8) * (1 + (stats.damage / 20) * 0.22));
           damageEnemy(wTarget, wDmg, wdx / wd, wdy / wd, isCruiser ? 115 : 45, false, false, 'fleet');
           wm.laser = {
             x1: wm.x,
@@ -5982,7 +6058,7 @@
       }
       sv.tickCd -= simDt;
       const doTick = sv.tickCd <= 0;
-      if (doTick) sv.tickCd = 0.30;
+      if (doTick) sv.tickCd = 0.42;
       for (let j = 0; j < enemies.length; j++) {
         const e = enemies[j];
         if (e.dead) continue;
@@ -5990,11 +6066,11 @@
         const dy = sv.y - e.y;
         const d = Math.hypot(dx, dy) || 1;
         if (d <= sv.radius + e.radius) {
-          const pull = (e.type === 'boss' ? 28 : 135) * simDt;
+          const pull = (e.type === 'boss' ? 24 : 120) * simDt;
           e.x += (dx / d) * pull;
           e.y += (dy / d) * pull;
           if (doTick) {
-            damageEnemy(e, Math.round(stats.damage * 0.65), dx / d, dy / d, 35, true, false, 'evo_singularity');
+            damageEnemy(e, Math.round(stats.damage * 0.42), dx / d, dy / d, 30, true, false, 'evo_singularity', true);
           }
         }
       }
@@ -6008,7 +6084,9 @@
         if (ultBtnMap.beam) ultBtnMap.beam.classList.remove('firing');
       } else {
         const beamSkill = Logic.ULTIMATE_CATALOG.beam;
-        const targetForBeam = lockedTarget || Logic.findPriorityTarget(player, enemies, activeSolarBeam.length);
+        const targetForBeam = (lockedTarget && isOnScreen(lockedTarget.x, lockedTarget.y, 0.50, 0.48))
+          ? lockedTarget
+          : Logic.findPriorityTarget(player, targetPool, activeSolarBeam.length);
         if (targetForBeam) {
           const desired = Math.atan2(targetForBeam.y - player.y, targetForBeam.x - player.x);
           let diff = desired - activeSolarBeam.angle;
@@ -6076,8 +6154,8 @@
           const hitR = e.radius + 9;
           if (dx * dx + dy * dy <= hitR * hitR) {
             const dist = Math.hypot(dx, dy) || 1;
-            e.orbHitCd = 0.28;
-            damageEnemy(e, stats.orbDamage, dx / dist, dy / dist, 155, false, false, 'orbitals');
+            e.orbHitCd = 0.38;
+            damageEnemy(e, stats.orbDamage, dx / dist, dy / dist, 90, false, false, 'orbitals');
           }
         }
       }
@@ -6232,6 +6310,17 @@
         }
       }
 
+      if (e.type === 'boss' && e.bossIntroTimer > 0) {
+        e.bossIntroTimer = Math.max(0, e.bossIntroTimer - simDt);
+        const destX = player.x;
+        const destY = player.y + (e.bossTargetOffsetY || -viewH * 0.24);
+        const gLerp = 1 - Math.exp(-3.4 * simDt);
+        e.x += (destX - e.x) * gLerp;
+        e.y += (destY - e.y) * gLerp;
+        e.angle = Math.atan2(player.y - e.y, player.x - e.x);
+        continue;
+      }
+
       const dxToP = player.x - e.x;
       const dyToP = player.y - e.y;
       const distToP = Math.hypot(dxToP, dyToP) || 1;
@@ -6251,51 +6340,55 @@
       if (e.freezeTimer <= 0) {
         if (e.type === 'shooter') {
           e.aiTimer -= simDt;
-          if (e.aiState === 'move' && e.aiTimer <= 0 && distToP < 275 && countActiveTelegraphs() < 4) {
+          if (e.aiState === 'move' && e.aiTimer <= 0 && distToP < 310 && countActiveTelegraphs() < 6) {
             e.aiState = 'telegraph';
-            e.aiTimer = 0.58;
+            e.aiTimer = 0.50;
             e.aimAngle = Math.atan2(dyToP, dxToP);
             SoundFX.enemyTelegraph();
           } else if (e.aiState === 'telegraph') {
             e.aimAngle = Math.atan2(dyToP, dxToP);
             if (e.aiTimer <= 0) {
-              enemyBullets.push({
-                x: e.x + Math.cos(e.aimAngle) * 14,
-                y: e.y + Math.sin(e.aimAngle) * 14,
-                vx: Math.cos(e.aimAngle) * 195,
-                vy: Math.sin(e.aimAngle) * 195,
-                radius: 5.5,
-                damage: e.damage,
-                color: '#d988ff',
-                life: 2.6
-              });
+              const shooterAngles = currentWave >= 4 ? [e.aimAngle - 0.14, e.aimAngle + 0.14] : [e.aimAngle];
+              for (let sa = 0; sa < shooterAngles.length; sa++) {
+                const sAng = shooterAngles[sa];
+                enemyBullets.push({
+                  x: e.x + Math.cos(sAng) * 14,
+                  y: e.y + Math.sin(sAng) * 14,
+                  vx: Math.cos(sAng) * 225,
+                  vy: Math.sin(sAng) * 225,
+                  radius: 5.5,
+                  damage: e.damage,
+                  color: '#d988ff',
+                  life: 2.6
+                });
+              }
               e.aiState = 'move';
-              e.aiTimer = 2.3 + Math.random() * 0.9;
+              e.aiTimer = 1.55 + Math.random() * 0.65;
             }
           }
         } else if (e.type === 'charger') {
           e.aiTimer -= simDt;
-          if (e.aiState === 'move' && e.aiTimer <= 0 && distToP < 225 && distToP > 65 && countActiveTelegraphs() < 4) {
+          if (e.aiState === 'move' && e.aiTimer <= 0 && distToP < 250 && distToP > 55 && countActiveTelegraphs() < 6) {
             e.aiState = 'telegraph';
-            e.aiTimer = 0.52;
+            e.aiTimer = 0.42;
             e.aimAngle = Math.atan2(dyToP, dxToP);
             SoundFX.enemyTelegraph();
           } else if (e.aiState === 'telegraph' && e.aiTimer <= 0) {
             e.aiState = 'dash';
-            e.aiTimer = 0.42;
+            e.aiTimer = 0.48;
             spawnBurst(e.x, e.y, '#9dff1a', 6, 35, 95, 1.8, 3.2, 0.22);
           } else if (e.aiState === 'dash' && e.aiTimer <= 0) {
             e.aiState = 'recover';
-            e.aiTimer = 0.72;
+            e.aiTimer = 0.45;
           } else if (e.aiState === 'recover' && e.aiTimer <= 0) {
             e.aiState = 'move';
-            e.aiTimer = 1.6 + Math.random() * 0.8;
+            e.aiTimer = 1.2 + Math.random() * 0.55;
           }
         } else if (e.type === 'boss') {
           e.aiTimer -= simDt;
           if (e.aiState === 'move' && e.aiTimer <= 0) {
             e.aiState = 'telegraph';
-            e.aiTimer = e.bossPhase === 2 ? 0.54 : 0.65;
+            e.aiTimer = e.bossPhase === 2 ? 0.46 : 0.58;
             e.aimAngle = Math.atan2(dyToP, dxToP);
             SoundFX.enemyTelegraph();
           } else if (e.aiState === 'telegraph' && e.aiTimer <= 0) {
@@ -6307,8 +6400,8 @@
                 enemyBullets.push({
                   x: e.x + Math.cos(ang) * 28,
                   y: e.y + Math.sin(ang) * 28,
-                  vx: Math.cos(ang) * 210,
-                  vy: Math.sin(ang) * 210,
+                  vx: Math.cos(ang) * 235,
+                  vy: Math.sin(ang) * 235,
                   radius: 6.2,
                   damage: 16,
                   color: '#ffd166',
@@ -6320,8 +6413,8 @@
                 enemyBullets.push({
                   x: e.x + Math.cos(ang) * 26,
                   y: e.y + Math.sin(ang) * 26,
-                  vx: Math.cos(ang) * 148,
-                  vy: Math.sin(ang) * 148,
+                  vx: Math.cos(ang) * 185,
+                  vy: Math.sin(ang) * 185,
                   radius: 6.5,
                   damage: 16,
                   color: '#ff527b',
@@ -6330,23 +6423,39 @@
               }
             } else {
               const bolts = e.bossPhase === 2 ? 12 : 8;
+              const ringSpd = e.bossPhase === 2 ? 210 : 205;
               for (let b = 0; b < bolts; b++) {
                 const ang = e.aimAngle + (b / bolts) * Math.PI * 2;
                 enemyBullets.push({
                   x: e.x + Math.cos(ang) * 26,
                   y: e.y + Math.sin(ang) * 26,
-                  vx: Math.cos(ang) * (e.bossPhase === 2 ? 186 : 172),
-                  vy: Math.sin(ang) * (e.bossPhase === 2 ? 186 : 172),
+                  vx: Math.cos(ang) * ringSpd,
+                  vy: Math.sin(ang) * ringSpd,
                   radius: 6.5,
                   damage: 16,
                   color: e.bossPhase === 2 ? '#ff9e2c' : '#ff527b',
                   life: 3.0
                 });
               }
+              if (e.bossPhase === 1) {
+                for (let f = -1; f <= 1; f++) {
+                  const ang = e.aimAngle + f * 0.18;
+                  enemyBullets.push({
+                    x: e.x + Math.cos(ang) * 28,
+                    y: e.y + Math.sin(ang) * 28,
+                    vx: Math.cos(ang) * 215,
+                    vy: Math.sin(ang) * 215,
+                    radius: 6.2,
+                    damage: 16,
+                    color: '#ffd166',
+                    life: 3.0
+                  });
+                }
+              }
             }
             spawnShockwave(e.x, e.y, e.bossPhase === 2 ? 86 : 72, e.bossPhase === 2 ? '#ffd166' : '#ff2957', 0.28, 3.2);
             e.aiState = 'move';
-            e.aiTimer = e.bossPhase === 2 ? 2.1 : 2.85;
+            e.aiTimer = e.bossPhase === 2 ? 1.55 : 2.1;
           }
         }
       }
@@ -6567,7 +6676,7 @@
       const dx = player.x - pk.x;
       const dy = player.y - pk.y;
       const d = Math.hypot(dx, dy) || 1;
-      if (d < stats.magnetRadius * (pk.kind === 'chest' ? 1.05 : 0.85)) {
+      if (d < Math.min(72, stats.magnetRadius * 0.55)) {
         pk.x += (dx / d) * 280 * simDt;
         pk.y += (dy / d) * 280 * simDt;
       }
@@ -7546,6 +7655,22 @@
       if (glowSprite) {
         ctx.drawImage(glowSprite, -gRad, -gRad, gRad * 2, gRad * 2);
       }
+    }
+
+    if (e.type === 'boss' && e.bossIntroTimer > 0 && s === 1) {
+      const introProg = 1 - Math.min(1, e.bossIntroTimer / 1.6);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.85)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 14 + (1 - introProg) * 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(34, 232, 255, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * introProg);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Telegraph visual indicators (aim laser or blast ring) before heavy attacks
@@ -8530,32 +8655,54 @@
       ctx.restore();
     }
 
-    // 0c. Surprise Event: Meteor Shower Impact Zones & Falling Fireballs
+    // 0c. Surprise Event: Meteor Shower Impact Zones & Anti-Camping Lock-On Strikes
     for (let m = 0; m < meteors.length; m++) {
       const mt = meteors[m];
       const prog = 1 - Math.max(0, mt.timer / mt.maxTimer);
       ctx.save();
       ctx.translate(mt.x, mt.y);
-      ctx.fillStyle = 'rgba(255, 90, 38, ' + (0.12 + prog * 0.22).toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ff7b29';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.max(4, mt.radius * (1 - prog)), 0, Math.PI * 2);
-      ctx.stroke();
-      // Falling comet streak converging into center
-      const drop = (1 - prog) * 140;
-      ctx.fillStyle = '#ffd166';
-      ctx.beginPath();
-      ctx.arc(drop * 0.4, -drop, 6 + prog * 3, 0, Math.PI * 2);
-      ctx.fill();
+      if (mt.isStrike) {
+        ctx.fillStyle = 'rgba(255, 41, 87, ' + (0.14 + prog * 0.26).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ff2957';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(5, mt.radius * (1 - prog)), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = '900 9px "SF Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ff8aa4';
+        ctx.fillText(getActiveLang() === 'en' ? 'LOCK' : 'FIJADO', 0, -mt.radius - 10);
+      } else {
+        ctx.fillStyle = 'rgba(255, 90, 38, ' + (0.12 + prog * 0.22).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ff7b29';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, mt.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(4, mt.radius * (1 - prog)), 0, Math.PI * 2);
+        ctx.stroke();
+        // Falling comet streak converging into center
+        const drop = (1 - prog) * 140;
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(drop * 0.4, -drop, 6 + prog * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
