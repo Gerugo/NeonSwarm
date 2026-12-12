@@ -143,6 +143,10 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.ok(engineSrc.includes('!cloudCanWrite'), 'saveCloud must guard against writes before loadData settles');
   assert.ok(engineSrc.includes('setSystemPaused(true)'), 'onPause must freeze SoundFX cleanly');
   assert.equal(engineSrc.includes("'planet_overload'"), false, 'Unmapped planet_overload key must not be used');
+  assert.ok(engineSrc.includes('bindInstantActionButton(btnDash'), 'Dash must bind instant pointerdown casting for mobile multi-touch');
+  assert.ok(engineSrc.includes('bindInstantActionButton(ultBtnMap[ultId]'), 'Ultimates must bind instant pointerdown casting for mobile multi-touch');
+  assert.ok(engineSrc.includes('sfxBus') && engineSrc.includes('setMusicVolume') && engineSrc.includes('setSfxVolume'), 'SoundFX must expose independent music & SFX volume buses');
+  assert.ok(engineSrc.includes('glowSpriteCache'), 'Renderer must cache offscreen glow sprites to avoid per-frame gradient allocations');
 
   const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
   const logicBox: {globalThis?: Record<string, unknown>; NeonSwarmLogic?: {buildDamageReport: (log: Record<string, number>, lang: string) => Array<{id: string; label: string}>}} = {};

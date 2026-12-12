@@ -64,6 +64,21 @@ interface MetaState {
   selectedMode: 'campaign' | 'infinite' | 'daily';
   selectedSectorIndex: number;
   hapticsEnabled: boolean;
+  musicVolume?: number;
+  sfxVolume?: number;
+  runHistory?: Array<{
+    ts: number;
+    mode: string;
+    sectorIndex: number;
+    victory: boolean;
+    shipId: string;
+    time: number;
+    kills: number;
+    level: number;
+    wave: number;
+    score: number;
+    topWeapons: string[];
+  }>;
   language?: string;
   dailyScores: Record<string, unknown>;
   missions?: Array<{ id: string; progress: number }>;
@@ -292,6 +307,30 @@ interface NeonSwarmLogicApi {
   pickWaveEvent(eventCount: number, rng?: () => number): { id: string; name: string; duration: number };
   createDefaultMetaState(): MetaState;
   parseMetaState(raw: string | null): MetaState;
+  recordRunHistory(meta: MetaState, entry: Record<string, unknown>): MetaState;
+  getBuildSummary(
+    upgradeLevels: Record<string, number>,
+    ownedEvolutions: Record<string, boolean>,
+    lang?: string
+  ): {
+    upgrades: Array<{ id: string; name: string; color: string; icon: string; level: number; maxLevel: number }>;
+    evolutions: Array<{ id: string; name: string; color: string; icon: string; description: string }>;
+  };
+  getEvolutionCodex(
+    upgradeLevels: Record<string, number>,
+    ownedEvolutions: Record<string, boolean>,
+    lang?: string
+  ): Array<{
+    id: string;
+    name: string;
+    color: string;
+    icon: string;
+    description: string;
+    owned: boolean;
+    ready: boolean;
+    minLevel: number;
+    requirements: Array<{ id: string; name: string; color: string; current: number; required: number; met: boolean }>;
+  }>;
   applyMetaToStats(baseStats: PlayerStats, meta: MetaState): PlayerStats;
   calculateRunCredits(runInfo: {
     kills?: number;
@@ -1365,6 +1404,103 @@ test('Orbital Empire tutorial covers all 5 tabs in ES/EN and persists completion
   );
   assert.equal(merged.meta.ftueFlags?.empireTutorial, true);
 });
+
+test('Audio volume settings preserve 0%, clamp invalid values, and merge newest cloud preference', () => {
+  const def = Logic.createDefaultMetaState();
+  assert.equal(def.musicVolume, 0.75);
+  assert.equal(def.sfxVolume, 0.85);
+
+  const parsedZero = Logic.parseMetaState(JSON.stringify({ musicVolume: 0, sfxVolume: 1.8 }));
+  assert.equal(parsedZero.musicVolume, 0, '0 volume must stay 0 rather than falling back to default');
+  assert.equal(parsedZero.sfxVolume, 1, 'Volume above 1 must clamp to 1');
+
+  const parsedNeg = Logic.parseMetaState(JSON.stringify({ musicVolume: -0.4, sfxVolume: 'bad' }));
+  assert.equal(parsedNeg.musicVolume, 0);
+  assert.equal(parsedNeg.sfxVolume, 0.85);
+
+  const merged = Logic.mergeCloudSave(
+    { updatedAt: 100, meta: { ...def, musicVolume: 0.9, sfxVolume: 0.9 } },
+    { updatedAt: 250, meta: { ...def, musicVolume: 0, sfxVolume: 0.45 } }
+  );
+  assert.equal(merged.meta.musicVolume, 0);
+  assert.equal(merged.meta.sfxVolume, 0.45);
+});
+
+test('recordRunHistory caps at 5 newest entries and mergeCloudSave deduplicates run histories', () => {
+  let meta = Logic.createDefaultMetaState();
+  for (let i = 1; i <= 7; i++) {
+    meta = Logic.recordRunHistory(meta, {
+      ts: i * 1000,
+      mode: i % 2 === 0 ? 'defense' : 'campaign',
+      sectorIndex: 2,
+      victory: i === 7,
+      shipId: 'spectre',
+      time: 60 + i,
+      kills: 20 * i,
+      level: 4,
+      wave: 3,
+      score: 1000 * i,
+      topWeapons: ['W1', 'W2', 'W3', 'W4']
+    });
+  }
+  const hist = meta.runHistory || [];
+  assert.equal(hist.length, 5);
+  assert.equal(hist[0].ts, 7000);
+  assert.equal(hist[0].victory, true);
+  assert.equal(hist[0].topWeapons.length, 3, 'topWeapons should cap at 3 entries');
+  assert.equal(hist[4].ts, 3000);
+
+  const other = Logic.recordRunHistory(Logic.createDefaultMetaState(), {
+    ts: 9000,
+    mode: 'infinite',
+    sectorIndex: 1,
+    victory: false,
+    shipId: 'aegis',
+    time: 210,
+    kills: 180,
+    level: 9,
+    wave: 8,
+    score: 9500,
+    topWeapons: ['Anillo Tesla']
+  });
+  // Include a duplicate of ts=7000 to verify deduplication
+  const otherDup = Logic.recordRunHistory(other, hist[0]);
+  const merged = Logic.mergeCloudSave({ updatedAt: 100, meta }, { updatedAt: 200, meta: otherDup });
+  const mHist = merged.meta.runHistory || [];
+  assert.equal(mHist.length, 5);
+  assert.equal(mHist[0].ts, 9000);
+  assert.equal(mHist.filter((h) => h.ts === 7000).length, 1);
+});
+
+test('getBuildSummary and getEvolutionCodex map upgrades, ready/owned states, and plasma_power synergy', () => {
+  const levels = { fire_rate: 2, plasma_power: 2, orbitals: 1 };
+  const owned = { evo_hyper_beam: true };
+
+  const sumEs = Logic.getBuildSummary(levels, owned, 'es');
+  assert.equal(sumEs.upgrades.length, 3);
+  assert.equal(sumEs.evolutions.length, 1);
+  assert.equal(sumEs.evolutions[0].id, 'evo_hyper_beam');
+
+  const codexEn = Logic.getEvolutionCodex({ orbitals: 2, ultimate_reactor: 2, fire_rate: 2, plasma_power: 2 }, owned, 'en');
+  assert.equal(codexEn.length, Logic.EVOLUTION_CATALOG.length);
+
+  const tesla = codexEn.find((e) => e.id === 'evo_tesla_ring');
+  assert.ok(tesla);
+  assert.equal(tesla.owned, false);
+  assert.equal(tesla.ready, true);
+  assert.equal(tesla.requirements.every((r) => r.met), true);
+
+  const hyper = codexEn.find((e) => e.id === 'evo_hyper_beam');
+  assert.ok(hyper);
+  assert.equal(hyper.owned, true);
+  assert.equal(hyper.ready, false);
+  const plasmaReq = hyper.requirements.find((r) => r.id === 'plasma_power');
+  assert.ok(plasmaReq, 'damage_range requirement must map cleanly to plasma_power');
+  assert.equal(plasmaReq.name, 'Plasma Overcharge');
+  assert.equal(plasmaReq.current, 2);
+  assert.equal(plasmaReq.met, true);
+});
+
 
 
 

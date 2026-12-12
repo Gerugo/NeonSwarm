@@ -2274,6 +2274,20 @@
       empireTutorial: Boolean((locMeta.ftueFlags && locMeta.ftueFlags.empireTutorial) || (cldMeta.ftueFlags && cldMeta.ftueFlags.empireTutorial))
     };
 
+    const combinedHistory = (locMeta.runHistory || []).concat(cldMeta.runHistory || []);
+    const historySeen = {};
+    const mergedHistory = [];
+    for (let hi = 0; hi < combinedHistory.length; hi++) {
+      const h = combinedHistory[hi];
+      if (!h) continue;
+      const key = h.ts + '_' + h.score + '_' + h.kills;
+      if (!historySeen[key]) {
+        historySeen[key] = true;
+        mergedHistory.push(h);
+      }
+    }
+    mergedHistory.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+
     const cldNewer = (Number(cld.updatedAt) || 0) > (Number(loc.updatedAt) || 0);
     const mergedMeta = parseMetaState(JSON.stringify({
       credits: Math.max(locMeta.credits, cldMeta.credits),
@@ -2283,6 +2297,8 @@
       unlockedSkins: unlockedSkins,
       riskModifiers: cldNewer ? cldMeta.riskModifiers : locMeta.riskModifiers,
       oneHandAssist: cldNewer ? cldMeta.oneHandAssist : locMeta.oneHandAssist,
+      musicVolume: cldNewer ? cldMeta.musicVolume : locMeta.musicVolume,
+      sfxVolume: cldNewer ? cldMeta.sfxVolume : locMeta.sfxVolume,
       careerStats: {
         totalSlingshots: Math.max(locMeta.careerStats.totalSlingshots, cldMeta.careerStats.totalSlingshots),
         totalOverloads: Math.max(locMeta.careerStats.totalOverloads, cldMeta.careerStats.totalOverloads),
@@ -2302,6 +2318,7 @@
       language: cldNewer ? cldMeta.language : locMeta.language,
       dailyScores: mergedDaily,
       missions: cldNewer ? cldMeta.missions : locMeta.missions,
+      runHistory: mergedHistory.slice(0, 5),
       ftueFlags: mergedFtue,
       empire: mergeEmpireStates(locMeta.empire, cldMeta.empire, cldNewer)
     }));
@@ -3100,6 +3117,44 @@
     };
   }
 
+  function clampVolume(val, fallback) {
+    if (typeof val !== 'number' || !isFinite(val)) return fallback;
+    return Math.max(0, Math.min(1, Number(val.toFixed(2))));
+  }
+
+  function sanitizeRunEntry(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const mode = (entry.mode === 'infinite' || entry.mode === 'daily' || entry.mode === 'defense') ? entry.mode : 'campaign';
+    const sectorIndex = Math.max(1, Math.min(SECTOR_CATALOG.length, Math.floor(Number(entry.sectorIndex) || 1)));
+    const shipId = typeof entry.shipId === 'string' && entry.shipId ? entry.shipId.slice(0, 24) : 'vanguard';
+    const topWeapons = Array.isArray(entry.topWeapons)
+      ? entry.topWeapons.filter(function (w) { return typeof w === 'string' && w.length > 0; }).slice(0, 3).map(function (w) { return w.slice(0, 36); })
+      : [];
+    return {
+      ts: Math.max(0, Math.floor(Number(entry.ts) || 0)),
+      mode: mode,
+      sectorIndex: sectorIndex,
+      victory: Boolean(entry.victory),
+      shipId: shipId,
+      time: Math.max(0, Math.floor(Number(entry.time) || 0)),
+      kills: Math.max(0, Math.floor(Number(entry.kills) || 0)),
+      level: Math.max(1, Math.floor(Number(entry.level) || 1)),
+      wave: Math.max(1, Math.floor(Number(entry.wave) || 1)),
+      score: Math.max(0, Math.floor(Number(entry.score) || 0)),
+      topWeapons: topWeapons
+    };
+  }
+
+  function normalizeRunHistory(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (let i = 0; i < list.length && out.length < 5; i++) {
+      const clean = sanitizeRunEntry(list[i]);
+      if (clean) out.push(clean);
+    }
+    return out;
+  }
+
   function createDefaultMetaState() {
     return {
       credits: 0,
@@ -3109,6 +3164,8 @@
       unlockedSkins: ['default'],
       riskModifiers: [],
       oneHandAssist: false,
+      musicVolume: 0.75,
+      sfxVolume: 0.85,
       careerStats: { totalSlingshots: 0, totalOverloads: 0, totalDodges: 0, bestCombo: 0 },
       upgrades: { armor: 0, magnet: 0, reroll: 0 },
       unlockedSectorIndex: 1,
@@ -3119,6 +3176,7 @@
       language: 'auto',
       dailyScores: {},
       missions: ensureActiveMissions({ missions: [] }),
+      runHistory: [],
       ftueFlags: { planet: false, ult: false, dash: false, empireTutorial: false },
       empire: createDefaultEmpireState()
     };
@@ -3151,6 +3209,8 @@
         unlockedSkins: unlockedSkins,
         riskModifiers: riskModifiers,
         oneHandAssist: Boolean(p.oneHandAssist),
+        musicVolume: clampVolume(p.musicVolume, 0.75),
+        sfxVolume: clampVolume(p.sfxVolume, 0.85),
         careerStats: {
           totalSlingshots: Math.max(0, Math.floor(Number(cs.totalSlingshots) || 0)),
           totalOverloads: Math.max(0, Math.floor(Number(cs.totalOverloads) || 0)),
@@ -3170,6 +3230,7 @@
         language: langVal,
         dailyScores: (p.dailyScores && typeof p.dailyScores === 'object') ? Object.assign({}, p.dailyScores) : {},
         missions: ensureActiveMissions(p),
+        runHistory: normalizeRunHistory(p.runHistory),
         ftueFlags: {
           planet: Boolean(ftue.planet),
           ult: Boolean(ftue.ult),
@@ -3181,6 +3242,88 @@
     } catch (_err) {
       return def;
     }
+  }
+
+  function recordRunHistory(meta, entry) {
+    const next = parseMetaState(JSON.stringify(meta || createDefaultMetaState()));
+    if (!entry || typeof entry !== 'object') return next;
+    const raw = Object.assign({}, entry, { ts: Number(entry.ts) || Date.now() });
+    const clean = sanitizeRunEntry(raw);
+    if (clean) {
+      next.runHistory = [clean].concat(next.runHistory).slice(0, 5);
+    }
+    return next;
+  }
+
+  function getBuildSummary(upgradeLevels, ownedEvolutions, lang) {
+    const levels = upgradeLevels || {};
+    const owned = ownedEvolutions || {};
+    const isEn = lang === 'en';
+    const upgrades = [];
+    for (let i = 0; i < UPGRADE_CATALOG.length; i++) {
+      const u = UPGRADE_CATALOG[i];
+      const lv = Math.max(0, Math.floor(Number(levels[u.id]) || 0));
+      if (lv > 0) {
+        upgrades.push({
+          id: u.id,
+          name: isEn ? (u.nameEn || u.name) : u.name,
+          color: u.color,
+          icon: u.icon,
+          level: lv,
+          maxLevel: u.maxLevel
+        });
+      }
+    }
+    const evolutions = [];
+    for (let j = 0; j < EVOLUTION_CATALOG.length; j++) {
+      const evo = EVOLUTION_CATALOG[j];
+      if (owned[evo.id]) {
+        evolutions.push({
+          id: evo.id,
+          name: isEn ? (evo.nameEn || evo.name) : evo.name,
+          color: evo.color,
+          icon: evo.icon,
+          description: isEn ? (evo.descriptionEn || evo.description) : evo.description
+        });
+      }
+    }
+    return { upgrades: upgrades, evolutions: evolutions };
+  }
+
+  function getEvolutionCodex(upgradeLevels, ownedEvolutions, lang) {
+    const levels = upgradeLevels || {};
+    const ownedMap = ownedEvolutions || {};
+    const isEn = lang === 'en';
+    return EVOLUTION_CATALOG.map(function (evo) {
+      const owned = Boolean(ownedMap[evo.id]);
+      let allMet = true;
+      const requirements = evo.requires.map(function (reqId) {
+        const lookupId = reqId === 'damage_range' ? 'plasma_power' : reqId;
+        const uDef = UPGRADE_CATALOG.find(function (u) { return u.id === lookupId; });
+        const current = getUpgradeReqLevel(levels, reqId);
+        const met = current >= evo.minLevel;
+        if (!met) allMet = false;
+        return {
+          id: lookupId,
+          name: uDef ? (isEn ? (uDef.nameEn || uDef.name) : uDef.name) : lookupId,
+          color: uDef ? uDef.color : evo.color,
+          current: current,
+          required: evo.minLevel,
+          met: met
+        };
+      });
+      return {
+        id: evo.id,
+        name: isEn ? (evo.nameEn || evo.name) : evo.name,
+        color: evo.color,
+        icon: evo.icon,
+        description: isEn ? (evo.descriptionEn || evo.description) : evo.description,
+        owned: owned,
+        ready: !owned && allMet,
+        minLevel: evo.minLevel,
+        requirements: requirements
+      };
+    });
   }
 
   function applyMetaToStats(baseStats, meta) {
@@ -3342,6 +3485,9 @@
     mergeCloudSave: mergeCloudSave,
     createDefaultMetaState: createDefaultMetaState,
     parseMetaState: parseMetaState,
+    recordRunHistory: recordRunHistory,
+    getBuildSummary: getBuildSummary,
+    getEvolutionCodex: getEvolutionCodex,
     applyMetaToStats: applyMetaToStats,
     calculateRunCredits: calculateRunCredits,
     buyMetaUpgrade: buyMetaUpgrade,

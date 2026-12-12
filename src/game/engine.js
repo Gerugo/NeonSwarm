@@ -11,11 +11,14 @@
     let masterGain = null;
     let compressor = null;
     let musicBus = null;
+    let sfxBus = null;
     let musicFilter = null;
     let sharedNoiseBuffer = null;
     let userMuted = false;
     let systemAudioEnabled = true;
     let systemPaused = false;
+    let musicVolume = 0.75;
+    let sfxVolume = 0.85;
     let unlocked = false;
     let lastGemTime = 0;
     let gemCombo = 0;
@@ -64,8 +67,12 @@
           musicFilter.frequency.value = musicProfile.filterCutoff;
           musicFilter.Q.value = 1.4;
 
+          sfxBus = ctx.createGain();
+          sfxBus.gain.value = sfxVolume;
+          sfxBus.connect(masterGain);
+
           musicBus = ctx.createGain();
-          musicBus.gain.value = 0.44;
+          musicBus.gain.value = 0.44 * musicVolume;
           musicBus.connect(musicFilter);
           musicFilter.connect(masterGain);
 
@@ -206,7 +213,7 @@
     }
 
     function musicSchedulerTick() {
-      if (!musicRunning || isEffectivelyMuted() || !unlocked || document.hidden) return;
+      if (!musicRunning || isEffectivelyMuted() || !unlocked || document.hidden || musicVolume <= 0.001) return;
       const ac = ensureContext();
       if (!ac || !musicBus) return;
       if (nextNoteTime < ac.currentTime - 0.15) {
@@ -246,7 +253,7 @@
           musicFilter.frequency.setTargetAtTime(musicProfile.filterCutoff, ac.currentTime, 0.12);
         }
         if (musicBus) {
-          musicBus.gain.setTargetAtTime(0.44, ac.currentTime, 0.1);
+          musicBus.gain.setTargetAtTime(0.44 * musicVolume, ac.currentTime, 0.1);
         }
       }
       if (!musicTimerId) {
@@ -266,7 +273,7 @@
       musicDucked = Boolean(ducked);
       if (!ctx || !musicFilter || !musicBus) return;
       const targetCut = musicDucked ? 460 : musicProfile.filterCutoff;
-      const targetGain = musicDucked ? 0.2 : 0.44;
+      const targetGain = (musicDucked ? 0.2 : 0.44) * musicVolume;
       musicFilter.frequency.setTargetAtTime(targetCut, ctx.currentTime, 0.08);
       musicBus.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.08);
     }
@@ -366,8 +373,9 @@
     }
 
     function playTone(type, freqStart, freqEnd, duration, volume, delaySec) {
+      if (sfxVolume <= 0.001) return;
       const ac = ensureContext();
-      if (!ac || !masterGain) return;
+      if (!ac || !sfxBus) return;
       const now = ac.currentTime + (delaySec || 0);
       const osc = ac.createOscillator();
       const gain = ac.createGain();
@@ -380,14 +388,15 @@
       gain.gain.linearRampToValueAtTime(volume, now + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       osc.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(sfxBus);
       osc.start(now);
       osc.stop(now + duration + 0.015);
     }
 
     function playNoiseBurst(duration, cutoffHz, volume) {
+      if (sfxVolume <= 0.001) return;
       const ac = ensureContext();
-      if (!ac || !masterGain) return;
+      if (!ac || !sfxBus) return;
       const now = ac.currentTime;
       const length = Math.max(1, Math.floor(ac.sampleRate * duration));
       const buffer = ac.createBuffer(1, length, ac.sampleRate);
@@ -409,7 +418,7 @@
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(sfxBus);
       src.start(now);
     }
 
@@ -421,6 +430,23 @@
       isSystemAudioEnabled: isSystemAudioEnabled,
       setSystemAudioEnabled: setSystemAudioEnabled,
       setSystemPaused: setSystemPaused,
+      setMusicVolume: function (v) {
+        const num = typeof v === 'number' && isFinite(v) ? v : 0.75;
+        musicVolume = Math.max(0, Math.min(1, Number(num.toFixed(2))));
+        if (ctx && musicBus) {
+          const base = musicDucked ? 0.2 : 0.44;
+          musicBus.gain.setTargetAtTime(base * musicVolume, ctx.currentTime, 0.04);
+        }
+      },
+      getMusicVolume: function () { return musicVolume; },
+      setSfxVolume: function (v) {
+        const num = typeof v === 'number' && isFinite(v) ? v : 0.85;
+        sfxVolume = Math.max(0, Math.min(1, Number(num.toFixed(2))));
+        if (ctx && sfxBus) {
+          sfxBus.gain.setTargetAtTime(sfxVolume, ctx.currentTime, 0.04);
+        }
+      },
+      getSfxVolume: function () { return sfxVolume; },
       suspend: function () {
         setSystemPaused(true);
       },
@@ -661,11 +687,14 @@
     document.getElementById('ult-seg-fill-2'),
     document.getElementById('ult-seg-fill-3')
   ];
+  const ultBarEl = document.getElementById('ult-bar');
   const ultBtnMap = {
     nova: document.getElementById('btn-ult-nova'),
     storm: document.getElementById('btn-ult-storm'),
     beam: document.getElementById('btn-ult-beam')
   };
+  const btnAutoHud = document.getElementById('btn-auto-hud');
+  const autoHudLabelEl = document.getElementById('auto-hud-label');
 
   const bestTimeValEl = document.getElementById('best-time-val');
   const bestKillsValEl = document.getElementById('best-kills-val');
@@ -723,6 +752,7 @@
   const hangarPanelShips = document.getElementById('hangar-panel-ships');
   const hangarPanelUpgrades = document.getElementById('hangar-panel-upgrades');
   const hangarPanelMissions = document.getElementById('hangar-panel-missions');
+  const hangarPanelCodex = document.getElementById('hangar-panel-codex');
   const hangarPanelOptions = document.getElementById('hangar-panel-options');
   const hangarViewportEl = document.getElementById('hangar-viewport');
   const hangarCanvas = document.getElementById('hangar-canvas');
@@ -738,6 +768,17 @@
   const btnToggleHaptics = document.getElementById('btn-toggle-haptics');
   const btnToggleSoundOpt = document.getElementById('btn-toggle-sound-opt');
   const btnHapticsPause = document.getElementById('btn-haptics-pause');
+  const rangeMusicVol = document.getElementById('range-music-vol');
+  const valMusicVol = document.getElementById('val-music-vol');
+  const rangeSfxVol = document.getElementById('range-sfx-vol');
+  const valSfxVol = document.getElementById('val-sfx-vol');
+  const pauseBuildChipsEl = document.getElementById('pause-build-chips');
+  const pauseEvoHintEl = document.getElementById('pause-evo-hint');
+  const rangeMusicPause = document.getElementById('range-music-pause');
+  const valMusicPause = document.getElementById('val-music-pause');
+  const rangeSfxPause = document.getElementById('range-sfx-pause');
+  const valSfxPause = document.getElementById('val-sfx-pause');
+  const goBuildStripEl = document.getElementById('go-build-strip');
 
   const btnTitleMissions = document.getElementById('btn-title-missions');
   const titleMissionKickerEl = document.getElementById('title-mission-kicker');
@@ -956,6 +997,8 @@
   let bestRecord = Logic.parseBestRecord(safeStorageGet(Logic.STORAGE_KEY));
   let metaState = Logic.parseMetaState(safeStorageGet(Logic.META_STORAGE_KEY));
   Haptics.setEnabled(metaState.hapticsEnabled);
+  SoundFX.setMusicVolume(metaState.musicVolume);
+  SoundFX.setSfxVolume(metaState.sfxVolume);
 
   let detectedSystemLang = Logic.normalizeLanguage(
     typeof navigator !== 'undefined' ? (navigator.language || 'es') : 'es'
@@ -980,12 +1023,13 @@
       play_daily: 'Jugar Diario',
       play_infinite: 'Jugar Infinito',
       orbit_hint: ' en órbita · Arrastra para rotar nave 3D',
-      ctrl_mobile: 'Un pulgar · Doble toque Dash · Q/E/R Ultimates · P Pausa',
-      ctrl_desktop: 'WASD o arrastrar ratón · Shift Dash · Q/E/R Ultimates · P Pausa',
+      ctrl_mobile: '1 o 2 pulgares · 2º toque Ulti · Doble toque Dash · P Pausa',
+      ctrl_desktop: 'WASD o arrastrar · Clic dcho/Shift Dash · Q/E/R/Espacio Ultis · P Pausa',
       hangar_title: 'Hangar Estelar',
       htab_ships: 'Naves 3D',
       htab_upgrades: 'Mejoras',
       htab_missions: 'Misiones',
+      htab_codex: 'Códice',
       htab_options: 'Opciones',
       drag_360: 'Arrastra 360°',
       base_weapon: 'Arma base',
@@ -1063,7 +1107,18 @@
       etab_research: 'I+D',
       etab_fleet: 'Flota',
       etab_defense: 'Defensa',
-      etab_galaxy: 'Galaxia'
+      etab_galaxy: 'Galaxia',
+      opt_music_vol: 'Volumen de música',
+      opt_sfx_vol: 'Volumen de efectos',
+      pause_music_lbl: 'Música',
+      pause_sfx_lbl: 'Efectos',
+      pause_build_title: 'ARSENAL ACTIVO',
+      pause_build_empty: 'Recoge gemas para instalar tus primeras mejoras',
+      auto_hud_on: 'AUTO: SÍ',
+      auto_hud_off: 'AUTO: NO',
+      codex_recipes_title: 'RECETAS DE EVOLUCIÓN DORADA',
+      codex_history_title: 'HISTORIAL RECIENTE (ÚLTIMAS 5)',
+      codex_history_empty: 'Completa una partida para registrar tu historial y builds.'
     },
     en: {
       mode_campaign: 'Campaign',
@@ -1078,12 +1133,13 @@
       play_daily: 'Play Daily',
       play_infinite: 'Play Endless',
       orbit_hint: ' in orbit · Drag to rotate 3D ship',
-      ctrl_mobile: 'One thumb · Double-tap Dash · Q/E/R Ultimates · P Pause',
-      ctrl_desktop: 'WASD or click-drag · Shift Dash · Q/E/R Ultimates · P Pause',
+      ctrl_mobile: '1 or 2 thumbs · 2nd-finger tap Ult · Double-tap Dash · P Pause',
+      ctrl_desktop: 'WASD or drag · Right-click/Shift Dash · Q/E/R/Space Ults · P Pause',
       hangar_title: 'Star Hangar',
       htab_ships: '3D Ships',
       htab_upgrades: 'Upgrades',
       htab_missions: 'Missions',
+      htab_codex: 'Codex',
       htab_options: 'Options',
       drag_360: 'Drag 360°',
       base_weapon: 'Base weapon',
@@ -1161,7 +1217,18 @@
       etab_research: 'Tech',
       etab_fleet: 'Fleet',
       etab_defense: 'Defense',
-      etab_galaxy: 'Galaxy'
+      etab_galaxy: 'Galaxy',
+      opt_music_vol: 'Music volume',
+      opt_sfx_vol: 'SFX volume',
+      pause_music_lbl: 'Music',
+      pause_sfx_lbl: 'SFX',
+      pause_build_title: 'ACTIVE ARSENAL',
+      pause_build_empty: 'Collect gems to install your first upgrades',
+      auto_hud_on: 'AUTO: ON',
+      auto_hud_off: 'AUTO: OFF',
+      codex_recipes_title: 'GOLDEN EVOLUTION RECIPES',
+      codex_history_title: 'RECENT RUNS (LAST 5)',
+      codex_history_empty: 'Finish a run to record your builds and results.'
     }
   };
 
@@ -1191,6 +1258,7 @@
     setTxt('htab-ships', t('htab_ships'));
     setTxt('htab-upgrades', t('htab_upgrades'));
     setTxt('htab-missions', t('htab_missions'));
+    setTxt('htab-codex', t('htab_codex'));
     setTxt('htab-options', t('htab_options'));
     setTxt('hangar-drag-label', t('drag_360'));
     setTxt('hangar-skin-label', t('skin_label'));
@@ -1202,6 +1270,11 @@
     setTxt('opt-haptics-desc', t('opt_haptics_desc'));
     setTxt('opt-sound-title', t('opt_sound_title'));
     setTxt('opt-sound-desc', t('opt_sound_desc'));
+    setTxt('opt-music-vol-title', t('opt_music_vol'));
+    setTxt('opt-sfx-vol-title', t('opt_sfx_vol'));
+    setTxt('lbl-music-pause', t('pause_music_lbl'));
+    setTxt('lbl-sfx-pause', t('pause_sfx_lbl'));
+    setTxt('pause-build-title', t('pause_build_title'));
     setTxt('opt-onehand-title', t('opt_onehand_title'));
     setTxt('opt-onehand-desc', t('opt_onehand_desc'));
     setTxt('levelup-heading', t('levelup_heading'));
@@ -1523,6 +1596,8 @@
                 metaState = mergedEnv.meta;
                 metaState.language = 'auto';
                 Haptics.setEnabled(metaState.hapticsEnabled);
+                SoundFX.setMusicVolume(metaState.musicVolume);
+                SoundFX.setSfxVolume(metaState.sfxVolume);
               } catch (_parseErr) {}
             }
           }).catch(function () {}).finally(finishLoad);
@@ -1807,8 +1882,12 @@
     curY: 0,
     dx: 0,
     dy: 0,
+    lastDx: 0,
+    lastDy: 0,
+    cruiseTimer: 0,
     maxRadius: 52
   };
+  let lastSecondFingerCastMs = 0;
   const titleParallax = { x: 0, y: 0 };
 
   function clearAllInputs() {
@@ -1817,6 +1896,17 @@
     joystick.pointerId = null;
     joystick.dx = 0;
     joystick.dy = 0;
+    joystick.lastDx = 0;
+    joystick.lastDy = 0;
+    joystick.cruiseTimer = 0;
+    lastSecondFingerCastMs = 0;
+  }
+
+  function castBestReadyUltOrDash() {
+    if (Logic.canActivateUltimate(ultimateState, 'beam')) return activateUltimate('beam');
+    if (Logic.canActivateUltimate(ultimateState, 'storm')) return activateUltimate('storm');
+    if (Logic.canActivateUltimate(ultimateState, 'nova')) return activateUltimate('nova');
+    return triggerDash();
   }
 
   function clientToLogical(clientX, clientY) {
@@ -1836,10 +1926,24 @@
       return;
     }
     if (gameState !== 'playing') return;
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      e.preventDefault();
+      triggerDash();
+      return;
+    }
     e.preventDefault();
 
-    // Double-tap anywhere on arena triggers tactile Dash!
     const nowMs = performance.now();
+    // Second finger tap anywhere triggers best ready Ultimate (or Dash) without interrupting Finger #1 steering!
+    if (joystick.active && e.pointerId !== joystick.pointerId) {
+      if (nowMs - lastSecondFingerCastMs > 220) {
+        lastSecondFingerCastMs = nowMs;
+        castBestReadyUltOrDash();
+      }
+      return;
+    }
+
+    // Double-tap anywhere on arena triggers tactile Dash!
     if (nowMs - lastTapTimeMs < 275) {
       lastTapTimeMs = 0;
       triggerDash();
@@ -1857,8 +1961,15 @@
     joystick.curY = pt.y;
     joystick.dx = 0;
     joystick.dy = 0;
+    joystick.cruiseTimer = 0;
     if (canvas.setPointerCapture) {
       try { canvas.setPointerCapture(e.pointerId); } catch (_err) {}
+    }
+  });
+
+  canvas.addEventListener('contextmenu', function (e) {
+    if (gameState === 'playing') {
+      e.preventDefault();
     }
   });
 
@@ -1894,12 +2005,19 @@
       const mag = Math.min(1, (dist - deadzone) / (joystick.maxRadius - deadzone));
       joystick.dx = nx * mag;
       joystick.dy = ny * mag;
+      if (mag > 0.15) {
+        joystick.lastDx = joystick.dx;
+        joystick.lastDy = joystick.dy;
+      }
     }
   });
 
   function endPointer(e) {
     orbit3D.dragging = false;
     if (!joystick.active || e.pointerId !== joystick.pointerId) return;
+    if (gameState === 'playing' && Math.hypot(joystick.lastDx, joystick.lastDy) > 0.2) {
+      joystick.cruiseTimer = 0.26;
+    }
     joystick.active = false;
     joystick.pointerId = null;
     joystick.dx = 0;
@@ -1964,10 +2082,7 @@
           return;
         }
         if (code === 'Space') {
-          if (Logic.canActivateUltimate(ultimateState, 'beam')) activateUltimate('beam');
-          else if (Logic.canActivateUltimate(ultimateState, 'storm')) activateUltimate('storm');
-          else if (Logic.canActivateUltimate(ultimateState, 'nova')) activateUltimate('nova');
-          else triggerDash();
+          castBestReadyUltOrDash();
           return;
         }
       }
@@ -1998,11 +2113,16 @@
     if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) ky -= 1;
     if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) ky += 1;
     if (kx !== 0 || ky !== 0) {
+      joystick.cruiseTimer = 0;
       const len = Math.hypot(kx, ky);
       return { x: kx / len, y: ky / len };
     }
     if (joystick.active) {
       return { x: joystick.dx, y: joystick.dy };
+    }
+    if (joystick.cruiseTimer > 0) {
+      const ratio = Math.min(1, joystick.cruiseTimer / 0.36) * 0.72;
+      return { x: joystick.lastDx * ratio, y: joystick.lastDy * ratio };
     }
     return { x: 0, y: 0 };
   }
@@ -2046,6 +2166,21 @@
     alertBannerEl.textContent = text;
     alertBannerEl.classList.add('visible');
     alertTimer = durationSec || 2.4;
+  }
+
+  function updateVolumeUI() {
+    const mPct = Math.round((typeof metaState.musicVolume === 'number' ? metaState.musicVolume : 0.75) * 100);
+    const sPct = Math.round((typeof metaState.sfxVolume === 'number' ? metaState.sfxVolume : 0.85) * 100);
+    SoundFX.setMusicVolume(mPct / 100);
+    SoundFX.setSfxVolume(sPct / 100);
+    if (rangeMusicVol) rangeMusicVol.value = String(mPct);
+    if (valMusicVol) valMusicVol.textContent = mPct + '%';
+    if (rangeSfxVol) rangeSfxVol.value = String(sPct);
+    if (valSfxVol) valSfxVol.textContent = sPct + '%';
+    if (rangeMusicPause) rangeMusicPause.value = String(mPct);
+    if (valMusicPause) valMusicPause.textContent = mPct + '%';
+    if (rangeSfxPause) rangeSfxPause.value = String(sPct);
+    if (valSfxPause) valSfxPause.textContent = sPct + '%';
   }
 
   function syncMetaUI() {
@@ -2200,6 +2335,15 @@
     if (btnOneHandPause) {
       btnOneHandPause.textContent = t('onehand_pause') + (metaState.oneHandAssist ? t('yes') : t('no'));
     }
+    if (btnAutoHud) {
+      const autoOn = Boolean(metaState.oneHandAssist);
+      btnAutoHud.classList.toggle('active', autoOn);
+      btnAutoHud.setAttribute('aria-pressed', String(autoOn));
+      if (autoHudLabelEl) {
+        autoHudLabelEl.textContent = autoOn ? t('auto_hud_on') : t('auto_hud_off');
+      }
+    }
+    updateVolumeUI();
 
     if (hangar3D.open) {
       renderHangarUI();
@@ -2322,6 +2466,80 @@
             '<span class="mission-count">' + entry.progress + '/' + def.target + '</span>' +
           '</div>';
         hangarPanelMissions.appendChild(card);
+      }
+    }
+
+    // Render Codex (Golden Evolutions + Recent Run History)
+    if (hangarPanelCodex) {
+      hangarPanelCodex.innerHTML = '';
+      const isEnCodex = lang === 'en';
+      const recipesTitle = document.createElement('div');
+      recipesTitle.className = 'codex-section-title';
+      recipesTitle.textContent = t('codex_recipes_title');
+      hangarPanelCodex.appendChild(recipesTitle);
+
+      const codexList = Logic.getEvolutionCodex({}, {}, lang);
+      for (let ci = 0; ci < codexList.length; ci++) {
+        const evo = codexList[ci];
+        const card = document.createElement('div');
+        card.className = 'codex-evo-card';
+        const reqPills = evo.requirements.map(function (req) {
+          return '<span class="codex-req-pill" style="border-color:' + req.color + '55;color:' + req.color + ';">' +
+            req.name + ' ' + t('lv_short') + ' ' + req.required + '</span>';
+        }).join('<span style="color:var(--text-muted);font-weight:900;">+</span>');
+        card.innerHTML =
+          '<div class="codex-evo-head">' +
+            '<div class="codex-evo-title-wrap">' +
+              getUpgradeIconSvg(evo.icon, evo.color) +
+              '<span style="color:' + evo.color + ';">' + evo.name + '</span>' +
+            '</div>' +
+            '<span class="codex-evo-status">' + (isEnCodex ? 'GOLDEN' : 'DORADA') + '</span>' +
+          '</div>' +
+          '<div class="codex-evo-desc">' + evo.description + '</div>' +
+          '<div class="codex-req-row">' + reqPills + '</div>';
+        hangarPanelCodex.appendChild(card);
+      }
+
+      const histTitle = document.createElement('div');
+      histTitle.className = 'codex-section-title';
+      histTitle.textContent = t('codex_history_title');
+      hangarPanelCodex.appendChild(histTitle);
+
+      const historyList = Array.isArray(metaState.runHistory) ? metaState.runHistory : [];
+      if (historyList.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'history-empty';
+        emptyEl.textContent = t('codex_history_empty');
+        hangarPanelCodex.appendChild(emptyEl);
+      } else {
+        for (let hi = 0; hi < historyList.length; hi++) {
+          const run = historyList[hi];
+          const shipObj = Logic.SHIP_CATALOG.find(function (s) { return s.id === run.shipId; }) || Logic.SHIP_CATALOG[0];
+          const modeLabel = run.mode === 'campaign'
+            ? ('Sector ' + run.sectorIndex)
+            : (run.mode === 'defense' ? t('mode_defense') : (run.mode === 'daily' ? t('mode_daily') : t('mode_infinite')));
+          const outLabel = run.victory ? (isEnCodex ? 'VICTORY' : 'VICTORIA') : (isEnCodex ? 'DEFEAT' : 'DERROTA');
+          const weaponsHtml = (run.topWeapons && run.topWeapons.length > 0)
+            ? '<div class="build-chip-row">' + run.topWeapons.map(function (w) {
+                return '<span class="build-chip">' + w + '</span>';
+              }).join('') + '</div>'
+            : '';
+          const hCard = document.createElement('div');
+          hCard.className = 'history-card';
+          hCard.innerHTML =
+            '<div class="history-card-top">' +
+              '<span>' + shipObj.name + ' · ' + modeLabel + '</span>' +
+              '<span class="history-outcome ' + (run.victory ? 'win' : 'loss') + '">' + outLabel + '</span>' +
+            '</div>' +
+            '<div class="history-card-stats">' +
+              '<span>⏱ ' + Logic.formatTime(run.time) + '</span>' +
+              '<span>☠ ' + run.kills + '</span>' +
+              '<span>' + t('lv_short') + ' ' + run.level + '</span>' +
+              '<span>★ ' + run.score + '</span>' +
+            '</div>' +
+            weaponsHtml;
+          hangarPanelCodex.appendChild(hCard);
+        }
       }
     }
   }
@@ -2923,6 +3141,7 @@
     hangarPanelShips.classList.toggle('hidden', tabId !== 'ships');
     hangarPanelUpgrades.classList.toggle('hidden', tabId !== 'upgrades');
     if (hangarPanelMissions) hangarPanelMissions.classList.toggle('hidden', tabId !== 'missions');
+    if (hangarPanelCodex) hangarPanelCodex.classList.toggle('hidden', tabId !== 'codex');
     hangarPanelOptions.classList.toggle('hidden', tabId !== 'options');
   }
 
@@ -2956,6 +3175,9 @@
   function triggerDash(overrideDirX, overrideDirY) {
     if (gameState !== 'playing') return false;
     if (dashState.cooldown > 0 || dashState.activeTimer > 0) return false;
+    if (!joystick.active && joystick.cruiseTimer > 0) {
+      joystick.cruiseTimer = Math.max(joystick.cruiseTimer, 0.36);
+    }
     let dx = typeof overrideDirX === 'number' ? overrideDirX : 0;
     let dy = typeof overrideDirY === 'number' ? overrideDirY : 0;
     if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) {
@@ -3155,7 +3377,7 @@
     elapsedTime = 0;
     kills = 0;
     currentWave = 1;
-    spawnTimer = 0.85;
+    spawnTimer = 0.55;
     nextBossTime = activeMode === 'campaign' ? activeSector.bossTimeSec : (activeMode === 'defense' ? 110 : 55);
     bossCount = 0;
     bossesKilledThisRun = 0;
@@ -3210,9 +3432,9 @@
     for (let i = 0; i < MAX_FLOAT_TEXTS; i++) floatTexts[i].active = false;
     for (let i = 0; i < TRAIL_LEN; i++) playerTrail[i].valid = false;
 
-    // Seed 3 initial swarmers + 5 destructible asteroids around arena
-    for (let i = 0; i < 3; i++) {
-      spawnEnemyAtEdge('swarmer', 1, 1, (i * Math.PI * 2) / 3 + 0.4);
+    // Seed 5 initial swarmers + 5 destructible asteroids around arena for immediate opening action
+    for (let i = 0; i < 5; i++) {
+      spawnEnemyAtEdge('swarmer', 1, 1, (i * Math.PI * 2) / 5 + 0.35, { spawnDist: 175 });
     }
     for (let a = 0; a < 5; a++) {
       const ang = (a / 5) * Math.PI * 2 + 0.35;
@@ -3258,6 +3480,66 @@
     }
   }
 
+  function renderPauseBuildUI() {
+    if (!pauseBuildChipsEl) return;
+    const lang = getActiveLang();
+    const isEn = lang === 'en';
+    const summary = Logic.getBuildSummary(upgradeLevels, ownedEvolutions, lang);
+    pauseBuildChipsEl.innerHTML = '';
+
+    for (let ei = 0; ei < summary.evolutions.length; ei++) {
+      const evo = summary.evolutions[ei];
+      const chip = document.createElement('span');
+      chip.className = 'build-chip is-evo';
+      chip.innerHTML = '<span>★ ' + evo.name + '</span>';
+      pauseBuildChipsEl.appendChild(chip);
+    }
+    for (let ui = 0; ui < summary.upgrades.length; ui++) {
+      const u = summary.upgrades[ui];
+      const chip = document.createElement('span');
+      chip.className = 'build-chip';
+      chip.style.borderColor = u.color + '66';
+      chip.innerHTML =
+        '<span style="color:' + u.color + ';">' + u.name + '</span>' +
+        '<span class="build-chip-lv">' + t('lv_short') + ' ' + u.level + '/' + u.maxLevel + '</span>';
+      pauseBuildChipsEl.appendChild(chip);
+    }
+    if (summary.evolutions.length === 0 && summary.upgrades.length === 0) {
+      const empty = document.createElement('span');
+      empty.style.fontSize = '11px';
+      empty.style.color = 'var(--text-muted)';
+      empty.textContent = t('pause_build_empty');
+      pauseBuildChipsEl.appendChild(empty);
+    }
+
+    if (pauseEvoHintEl) {
+      const codex = Logic.getEvolutionCodex(upgradeLevels, ownedEvolutions, lang);
+      let closest = null;
+      let minMissing = 99;
+      for (let ci = 0; ci < codex.length; ci++) {
+        const c = codex[ci];
+        if (c.owned) continue;
+        let missing = 0;
+        for (let ri = 0; ri < c.requirements.length; ri++) {
+          missing += Math.max(0, c.requirements[ri].required - c.requirements[ri].current);
+        }
+        if (missing < minMissing) {
+          minMissing = missing;
+          closest = c;
+        }
+      }
+      if (closest) {
+        const reqStr = closest.requirements.map(function (r) {
+          return r.name + ' ' + r.current + '/' + r.required;
+        }).join(' + ');
+        pauseEvoHintEl.textContent = (isEn ? 'Next Evolution: ' : 'Próxima Evolución: ') + closest.name + ' (' + reqStr + ')';
+        pauseEvoHintEl.classList.remove('hidden');
+      } else {
+        pauseEvoHintEl.classList.add('hidden');
+      }
+    }
+  }
+
   function pauseGame() {
     if (gameState !== 'playing') return;
     clearAllInputs();
@@ -3271,6 +3553,8 @@
     if (btnOneHandPause) {
       btnOneHandPause.textContent = t('onehand_pause') + (metaState.oneHandAssist ? t('yes') : t('no'));
     }
+    renderPauseBuildUI();
+    updateVolumeUI();
     pauseScreenEl.classList.remove('hidden');
     setBodyState('paused');
   }
@@ -3642,7 +3926,7 @@
       victory: runVictory,
       sectorCreditBonus: activeSector ? activeSector.creditBonus : 90,
       mode: activeMode,
-      maxCombo: comboState.maxCount,
+      maxCombo: comboState.maxCombo || 0,
       overdriveActivations: overdriveActivations,
       riskCreditMultiplier: activeRiskMods ? activeRiskMods.creditMultiplier : 1
     });
@@ -3705,6 +3989,15 @@
       metaState = Logic.addCombatDebris(metaState, targetSec, empLoot.debrisMetal, empLoot.debrisCrystal);
     }
 
+    const lang = getActiveLang();
+    const runScore = Logic.computeDailyScore(elapsedTime, kills, player.level);
+    const report = Logic.buildDamageReport(damageLog, lang);
+    const buildSummary = Logic.getBuildSummary(upgradeLevels, ownedEvolutions, lang);
+    const topWeapons = report.length > 0
+      ? report.slice(0, 3).map(function (r) { return r.label; })
+      : buildSummary.evolutions.map(function (ev) { return '★ ' + ev.name; })
+          .concat(buildSummary.upgrades.map(function (u) { return u.name; })).slice(0, 3);
+
     // Evaluate Achievement Neon Skin unlocks
     const skinResult = Logic.evaluateSkinUnlocks(metaState, {
       victory: runVictory,
@@ -3712,16 +4005,26 @@
       slingshots: slingshotCount,
       planetOverloads: planetOverloadCount,
       perfectDodges: perfectDodgeCount,
-      maxCombo: comboState.maxCount
+      maxCombo: comboState.maxCombo || 0
     });
-    metaState = skinResult.meta;
+    metaState = Logic.recordRunHistory(skinResult.meta, {
+      ts: Date.now(),
+      mode: activeMode,
+      sectorIndex: activeSector ? activeSector.index : 1,
+      victory: runVictory,
+      shipId: metaState.selectedShip,
+      time: Math.round(elapsedTime),
+      kills: kills,
+      level: player.level,
+      wave: currentWave,
+      score: runScore,
+      topWeapons: topWeapons
+    });
     saveMetaState(true);
 
     // Submit run score to YouTube Playables engagement API
-    const runScore = Logic.computeDailyScore(elapsedTime, kills, player.level);
     YTPlayables.submitScore(runScore);
 
-    const lang = getActiveLang();
     if (runVictory && activeMode === 'defense') {
       goKickerEl.textContent = lang === 'en' ? 'COLONY DEFENDED · [1:1:0]' : 'COLONIA DEFENDIDA · [1:1:0]';
       goKickerEl.classList.remove('danger');
@@ -3786,9 +4089,28 @@
       }
     }
 
+    if (goBuildStripEl) {
+      goBuildStripEl.innerHTML = '';
+      for (let ei = 0; ei < buildSummary.evolutions.length; ei++) {
+        const ev = buildSummary.evolutions[ei];
+        const ch = document.createElement('span');
+        ch.className = 'build-chip is-evo';
+        ch.textContent = '★ ' + ev.name;
+        goBuildStripEl.appendChild(ch);
+      }
+      for (let ui = 0; ui < buildSummary.upgrades.length; ui++) {
+        const up = buildSummary.upgrades[ui];
+        const ch = document.createElement('span');
+        ch.className = 'build-chip';
+        ch.style.borderColor = up.color + '66';
+        ch.innerHTML = '<span style="color:' + up.color + ';">' + up.name + '</span><span class="build-chip-lv">' + t('lv_short') + ' ' + up.level + '</span>';
+        goBuildStripEl.appendChild(ch);
+      }
+      goBuildStripEl.classList.toggle('hidden', buildSummary.evolutions.length === 0 && buildSummary.upgrades.length === 0);
+    }
+
     // Render Weapon Damage Breakdown bar chart
     if (damageReportBoxEl && dmgReportBarsEl) {
-      const report = Logic.buildDamageReport(damageLog, lang);
       if (report.length > 0) {
         dmgReportBarsEl.innerHTML = '';
         for (let di = 0; di < report.length; di++) {
@@ -3866,15 +4188,60 @@
     syncMetaUI();
   });
 
-  btnDash.addEventListener('pointerdown', function (e) {
-    e.stopPropagation();
-    SoundFX.unlock();
-  });
-  btnDash.addEventListener('click', function (e) {
-    e.stopPropagation();
-    e.currentTarget.blur();
+  function bindInstantActionButton(btn, actionFn) {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      SoundFX.unlock();
+      if (btn.disabled) return;
+      if (btn.blur) btn.blur();
+      btn._lastPointerFire = performance.now();
+      actionFn();
+    });
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (e.currentTarget && e.currentTarget.blur) e.currentTarget.blur();
+      if (performance.now() - (btn._lastPointerFire || 0) < 420) return;
+      actionFn();
+    });
+  }
+
+  bindInstantActionButton(btnDash, function () {
     triggerDash();
   });
+
+  bindInstantActionButton(btnAutoHud, function () {
+    metaState.oneHandAssist = !metaState.oneHandAssist;
+    SoundFX.gem();
+    Haptics.crit();
+    const lang = getActiveLang();
+    showAlert(
+      metaState.oneHandAssist
+        ? (lang === 'en' ? '1-HAND AUTO ASSIST: ON' : 'ASISTENCIA 1 MANO: ACTIVADA')
+        : (lang === 'en' ? '1-HAND AUTO ASSIST: OFF' : 'ASISTENCIA 1 MANO: DESACTIVADA'),
+      1.5
+    );
+    saveMetaState(false);
+  });
+
+  function bindVolumeSlider(el, kind) {
+    if (!el) return;
+    el.addEventListener('input', function () {
+      const val = Math.max(0, Math.min(1, Number(el.value) / 100));
+      if (kind === 'music') metaState.musicVolume = val;
+      else metaState.sfxVolume = val;
+      updateVolumeUI();
+    });
+    el.addEventListener('change', function () {
+      saveMetaState(false);
+    });
+  }
+  bindVolumeSlider(rangeMusicVol, 'music');
+  bindVolumeSlider(rangeSfxVol, 'sfx');
+  bindVolumeSlider(rangeMusicPause, 'music');
+  bindVolumeSlider(rangeSfxPause, 'sfx');
 
   btnReroll.addEventListener('click', function () {
     if (gameState !== 'levelup' || stats.rerollsLeft <= 0) return;
@@ -4047,16 +4414,15 @@
     startNewRun();
   });
 
-  ['nova', 'storm', 'beam'].forEach(function (ultId) {
-    const btn = ultBtnMap[ultId];
-    if (!btn) return;
-    btn.addEventListener('pointerdown', function (e) {
+  if (ultBarEl) {
+    ultBarEl.addEventListener('pointerdown', function (e) {
       e.stopPropagation();
       SoundFX.unlock();
     });
-    btn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      e.currentTarget.blur();
+  }
+
+  ['nova', 'storm', 'beam'].forEach(function (ultId) {
+    bindInstantActionButton(ultBtnMap[ultId], function () {
       activateUltimate(ultId);
     });
   });
@@ -4368,6 +4734,9 @@
     if (gameState !== 'playing') return false;
     const consumed = Logic.consumeUltimateCharge(ultimateState, skillId);
     if (!consumed.activated) return false;
+    if (!joystick.active && joystick.cruiseTimer > 0) {
+      joystick.cruiseTimer = Math.max(joystick.cruiseTimer, 0.36);
+    }
 
     ultimateState = consumed.state;
     ultActivations += 1;
@@ -4681,7 +5050,8 @@
     } else {
       const gemColor = enemy.xpValue >= 10 ? '#ffd166' : (enemy.xpValue >= 7 ? '#38ff8c' : '#00f5d4');
       const gemSize = enemy.xpValue >= 10 ? 6.5 : (enemy.xpValue >= 7 ? 5.5 : 4.5);
-      spawnGem(enemy.x, enemy.y, Math.max(1, Math.round(enemy.xpValue * comboXpBonus)), gemColor, gemSize);
+      const earlyXpMult = elapsedTime < 35 ? (player.level === 1 ? 1.45 : (player.level === 2 ? 1.2 : 1)) : 1;
+      spawnGem(enemy.x, enemy.y, Math.max(1, Math.round(enemy.xpValue * comboXpBonus * earlyXpMult)), gemColor, gemSize);
 
       if (enemy.type === 'tank' && Math.random() < 0.08) {
         pickups.push({ x: enemy.x - 10, y: enemy.y + 8, kind: 'chest', life: 24 });
@@ -4959,6 +5329,10 @@
     }
 
     if (gameState !== 'playing') return;
+
+    if (joystick.cruiseTimer > 0) {
+      joystick.cruiseTimer = Math.max(0, joystick.cruiseTimer - dt);
+    }
 
     // Sim-level hitstop freeze (visuals & shake still updated above)
     if (hitstopTimer > 0) {
@@ -7004,10 +7378,7 @@
           const my = Math.sin(ma) * mr;
           const mx2 = Math.cos(ma - 0.12) * Math.min(ar * 0.94, mr + 7);
           const my2 = Math.sin(ma - 0.12) * Math.min(ar * 0.94, mr + 7);
-          const sGrad = ctx.createLinearGradient(mx2, my2, mx, my);
-          sGrad.addColorStop(0, 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ', 0)');
-          sGrad.addColorStop(1, 'rgba(218, 185, 255,' + (mFade * 0.42).toFixed(3) + ')');
-          ctx.strokeStyle = sGrad;
+          ctx.strokeStyle = 'rgba(218, 185, 255,' + (mFade * 0.4).toFixed(3) + ')';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.moveTo(mx2, my2);
@@ -7046,13 +7417,13 @@
           const ma = seed * 2.7 - elapsedTime * (0.16 + (m % 3) * 0.05);
           const mx = Math.cos(ma) * mr + Math.sin(elapsedTime * 2.2 + m) * 4;
           const my = Math.sin(ma) * mr + Math.cos(elapsedTime * 1.9 + m) * 4;
-          const ig = ctx.createRadialGradient(mx, my, 0.5, mx, my, 5.5);
-          ig.addColorStop(0, 'rgba(180, 255, 232,' + (mFade * 0.55).toFixed(3) + ')');
-          ig.addColorStop(1, 'rgba(46, 242, 166, 0)');
-          ctx.fillStyle = ig;
-          ctx.beginPath();
-          ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
-          ctx.fill();
+          const fg = getGlowSprite('#72ffd0', 0.58);
+          if (fg) {
+            ctx.save();
+            ctx.globalAlpha = mFade;
+            ctx.drawImage(fg, mx - 5.5, my - 5.5, 11, 11);
+            ctx.restore();
+          }
         }
       }
 
@@ -7107,6 +7478,38 @@
       ctx.strokeText(ovLabel, 0, -cr - 18);
       ctx.fillStyle = '#ffd166';
       ctx.fillText(ovLabel, 0, -cr - 18);
+    } else if (ar > cr + 8) {
+      const reqKills = Logic.PLANET_OVERLOAD_KILLS || 3;
+      const kCount = Math.max(0, Math.min(reqKills, planetKillCounts[p.id] || 0));
+      const pDist = Math.hypot(player.x - p.x, player.y - p.y);
+      if (kCount > 0 || pDist <= ar + 42) {
+        const arcStep = (Math.PI * 2) / reqKills;
+        const gap = 0.24;
+        ctx.save();
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        for (let pi = 0; pi < reqKills; pi++) {
+          const a0 = -Math.PI / 2 + pi * arcStep + gap * 0.5;
+          const a1 = -Math.PI / 2 + (pi + 1) * arcStep - gap * 0.5;
+          ctx.strokeStyle = pi < kCount ? '#ffd166' : 'rgba(255, 255, 255, 0.24)';
+          ctx.beginPath();
+          ctx.arc(0, 0, cr + 10, a0, a1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (kCount > 0) {
+        const pipText = '⚡ ' + kCount + '/' + reqKills;
+        ctx.globalAlpha = 0.92;
+        ctx.font = '800 9px "SF Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = 'rgba(5, 8, 18, 0.9)';
+        ctx.strokeText(pipText, 0, -cr - 16);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(pipText, 0, -cr - 16);
+      }
     }
 
     if (showLabel && ar > cr + 8) {
@@ -7136,17 +7539,13 @@
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    // Soft ambient underglow so enemy hulls pop crisply against dark space
+    // Soft ambient underglow so enemy hulls pop crisply against dark space (cached sprite)
     if (!isFlash && s === 1) {
-      const eRgb = hexToRgb(e.color);
       const gRad = r * (e.type === 'boss' ? 1.75 : 1.55);
-      const eGlow = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, gRad);
-      eGlow.addColorStop(0, 'rgba(' + eRgb.r + ',' + eRgb.g + ',' + eRgb.b + ', 0.24)');
-      eGlow.addColorStop(1, 'rgba(' + eRgb.r + ',' + eRgb.g + ',' + eRgb.b + ', 0)');
-      ctx.fillStyle = eGlow;
-      ctx.beginPath();
-      ctx.arc(0, 0, gRad, 0, Math.PI * 2);
-      ctx.fill();
+      const glowSprite = getGlowSprite(e.color, 0.26);
+      if (glowSprite) {
+        ctx.drawImage(glowSprite, -gRad, -gRad, gRad * 2, gRad * 2);
+      }
     }
 
     // Telegraph visual indicators (aim laser or blast ring) before heavy attacks
@@ -7177,14 +7576,7 @@
     ctx.rotate(e.angle);
     ctx.lineWidth = e.type === 'boss' ? 2.8 : 2.0;
     ctx.strokeStyle = strokeCol;
-    if (!isFlash) {
-      const hullGrad = ctx.createLinearGradient(-r, -r * 0.8, r, r * 0.8);
-      hullGrad.addColorStop(0, '#182842');
-      hullGrad.addColorStop(1, '#08101f');
-      ctx.fillStyle = hullGrad;
-    } else {
-      ctx.fillStyle = fillCol;
-    }
+    ctx.fillStyle = isFlash ? fillCol : getEnemyHullGrad(r);
 
     if (e.type === 'swarmer') {
       // Sleek dart chevron with bright thruster ember
@@ -7663,10 +8055,63 @@
     };
   }
 
+  const rgbCache = Object.create(null);
+  const glowSpriteCache = new Map();
+  const enemyHullGradCache = new Map();
+
   function hexToRgb(hex) {
-    const clean = (hex || '#22e8ff').replace('#', '');
+    const raw = hex || '#22e8ff';
+    if (rgbCache[raw]) return rgbCache[raw];
+    const clean = raw.replace('#', '');
     const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
-    return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+    const res = { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+    if (Object.keys(rgbCache).length > 128) {
+      for (const k in rgbCache) delete rgbCache[k];
+    }
+    rgbCache[raw] = res;
+    return res;
+  }
+
+  function getGlowSprite(color, alphaPeak) {
+    const col = color || '#22e8ff';
+    const a = typeof alphaPeak === 'number' ? Math.max(0.05, Math.min(1, alphaPeak)) : 0.26;
+    const key = col + '_' + a.toFixed(2);
+    const cached = glowSpriteCache.get(key);
+    if (cached !== undefined) return cached;
+    if (glowSpriteCache.size >= 64) {
+      glowSpriteCache.clear();
+    }
+    const off = document.createElement('canvas');
+    off.width = 64;
+    off.height = 64;
+    const gc = off.getContext('2d');
+    if (!gc) {
+      glowSpriteCache.set(key, null);
+      return null;
+    }
+    const rgb = hexToRgb(col);
+    const g = gc.createRadialGradient(32, 32, 2, 32, 32, 32);
+    g.addColorStop(0, 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a.toFixed(2) + ')');
+    g.addColorStop(0.45, 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + (a * 0.35).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',0)');
+    gc.fillStyle = g;
+    gc.fillRect(0, 0, 64, 64);
+    glowSpriteCache.set(key, off);
+    return off;
+  }
+
+  function getEnemyHullGrad(r) {
+    const qr = Math.max(4, Math.round(r || 12));
+    let cached = enemyHullGradCache.get(qr);
+    if (cached) return cached;
+    if (enemyHullGradCache.size >= 48) {
+      enemyHullGradCache.clear();
+    }
+    cached = ctx.createLinearGradient(-qr, -qr * 0.8, qr, qr * 0.8);
+    cached.addColorStop(0, '#182842');
+    cached.addColorStop(1, '#08101f');
+    enemyHullGradCache.set(qr, cached);
+    return cached;
   }
 
   function render3DShip(tCtx, cx, cy, scale, yaw, pitch, roll, shipDef, timeSec, opts) {
@@ -8122,15 +8567,13 @@
       ctx.translate(ast.x, ast.y);
       ctx.rotate(ast.rotation);
 
-      // Soft magma ambient glow for explosive asteroids
+      // Soft magma ambient glow for explosive asteroids (cached sprite)
       if (ast.isExplosive && ast.hitFlash <= 0) {
-        const ag = ctx.createRadialGradient(0, 0, ast.radius * 0.4, 0, 0, ast.radius * 1.55);
-        ag.addColorStop(0, 'rgba(255, 118, 38, 0.22)');
-        ag.addColorStop(1, 'rgba(255, 118, 38, 0)');
-        ctx.fillStyle = ag;
-        ctx.beginPath();
-        ctx.arc(0, 0, ast.radius * 1.55, 0, Math.PI * 2);
-        ctx.fill();
+        const agSprite = getGlowSprite('#ff7626', 0.24);
+        if (agSprite) {
+          const gRadAst = ast.radius * 1.55;
+          ctx.drawImage(agSprite, -gRadAst, -gRadAst, gRadAst * 2, gRadAst * 2);
+        }
       }
 
       // Compute 2D hull vertices
@@ -8231,16 +8674,24 @@
       const pulse = 1 + Math.sin(g.pulse) * 0.14;
       const sz = g.size * pulse;
 
-      // Subtle magnetic pull streak toward player when magnetized
+      // Subtle magnetic pull streak toward player when magnetized (fast 2-segment stroke)
       if (g.magnetized) {
-        const mg = ctx.createLinearGradient(g.x, g.y, player.x, player.y);
-        mg.addColorStop(0, g.color + '88');
-        mg.addColorStop(1, 'rgba(0, 240, 255, 0)');
-        ctx.strokeStyle = mg;
-        ctx.lineWidth = 1.4;
+        const tx = g.x + (player.x - g.x) * 0.28;
+        const ty = g.y + (player.y - g.y) * 0.28;
+        const mx = g.x + (player.x - g.x) * 0.14;
+        const my = g.y + (player.y - g.y) * 0.14;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = g.color + '44';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(g.x, g.y);
-        ctx.lineTo(g.x + (player.x - g.x) * 0.28, g.y + (player.y - g.y) * 0.28);
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+        ctx.strokeStyle = g.color + 'bb';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(g.x, g.y);
         ctx.stroke();
       }
 
@@ -9074,7 +9525,7 @@
         bossShieldNodesAlive: bossShieldNodesAlive,
         combo: comboState.count,
         comboMultiplier: comboState.multiplier,
-        maxCombo: comboState.maxCount,
+        maxCombo: comboState.maxCombo || 0,
         overdriveActive: comboState.overdriveTimer > 0,
         overdriveActivations: overdriveActivations,
         damageLog: Object.assign({}, damageLog),

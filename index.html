@@ -121,6 +121,10 @@
 
       <div class="hud-bottom-ult" id="ult-dock" data-testid="ult-dock" aria-label="Habilidades Ultimate y Dash">
         <div class="dash-float-row">
+          <button type="button" id="btn-auto-hud" class="auto-hud-btn" data-testid="btn-auto-hud" tabindex="-1" aria-pressed="false" aria-label="Alternar Asistencia 1 Mano">
+            <span class="auto-hud-dot" aria-hidden="true"></span>
+            <span id="auto-hud-label">AUTO: OFF</span>
+          </button>
           <button type="button" id="btn-dash" class="dash-btn" data-testid="btn-dash" tabindex="-1" aria-label="Dash evasivo con invulnerabilidad (Shift o doble toque)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="13 17 18 12 13 7"></polyline>
@@ -141,7 +145,7 @@
           <div class="ult-seg-track seg-2" id="ult-seg-2"><div class="ult-seg-fill" id="ult-seg-fill-2"></div></div>
           <div class="ult-seg-track seg-3" id="ult-seg-3"><div class="ult-seg-fill" id="ult-seg-fill-3"></div></div>
         </div>
-        <div class="ult-bar">
+        <div class="ult-bar" id="ult-bar">
           <button type="button" id="btn-ult-nova" class="ult-btn" data-ult-id="nova" tabindex="-1" disabled style="--ult-accent:#22e8ff;--ult-glow:rgba(34,232,255,0.42);" aria-label="Pulso Nova: requiere 1 carga (Tecla Q)">
             <span class="ult-icon" aria-hidden="true">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -376,6 +380,7 @@
           <button type="button" class="hangar-tab active" data-htab="ships" id="htab-ships" role="tab" aria-selected="true">Naves 3D</button>
           <button type="button" class="hangar-tab" data-htab="upgrades" id="htab-upgrades" role="tab" aria-selected="false">Mejoras</button>
           <button type="button" class="hangar-tab" data-htab="missions" id="htab-missions" role="tab" aria-selected="false">Misiones</button>
+          <button type="button" class="hangar-tab" data-htab="codex" id="htab-codex" role="tab" aria-selected="false">Códice</button>
           <button type="button" class="hangar-tab" data-htab="options" id="htab-options" role="tab" aria-selected="false">Opciones</button>
         </div>
 
@@ -414,6 +419,8 @@
 
         <div id="hangar-panel-missions" class="meta-list hidden" data-testid="hangar-panel-missions"></div>
 
+        <div id="hangar-panel-codex" class="meta-list hidden" data-testid="hangar-panel-codex"></div>
+
         <div id="hangar-panel-options" class="meta-list hidden">
           <div class="meta-row">
             <div class="meta-row-info">
@@ -435,6 +442,24 @@
               <div class="meta-row-desc" id="opt-sound-desc">Efectos procedurales y banda sonora electrónica adaptativa</div>
             </div>
             <button type="button" id="btn-toggle-sound-opt" class="toggle-btn" aria-pressed="true">ACTIVADO</button>
+          </div>
+          <div class="meta-row vol-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-music-vol-title">Volumen de música</div>
+            </div>
+            <div class="vol-control">
+              <input type="range" id="range-music-vol" class="vol-slider" min="0" max="100" step="5" value="75" aria-label="Volumen de música" />
+              <span id="val-music-vol" class="vol-readout">75%</span>
+            </div>
+          </div>
+          <div class="meta-row vol-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-sfx-vol-title">Volumen de efectos</div>
+            </div>
+            <div class="vol-control">
+              <input type="range" id="range-sfx-vol" class="vol-slider" min="0" max="100" step="5" value="85" aria-label="Volumen de efectos" />
+              <span id="val-sfx-vol" class="vol-readout">85%</span>
+            </div>
           </div>
           <div class="meta-row">
             <div class="meta-row-info">
@@ -528,6 +553,23 @@
             <span class="stat-tile-value" id="pause-level">1</span>
           </div>
         </div>
+        <div id="pause-build-box" class="pause-build-box" data-testid="pause-build-box">
+          <div class="pause-build-title" id="pause-build-title">ARSENAL ACTIVO</div>
+          <div id="pause-build-chips" class="build-chip-row"></div>
+          <div id="pause-evo-hint" class="pause-evo-hint hidden"></div>
+        </div>
+        <div class="pause-vol-box">
+          <div class="pause-vol-row">
+            <span id="lbl-music-pause" class="pause-vol-label">Música</span>
+            <input type="range" id="range-music-pause" class="vol-slider" min="0" max="100" step="5" value="75" aria-label="Volumen de música" />
+            <span id="val-music-pause" class="vol-readout">75%</span>
+          </div>
+          <div class="pause-vol-row">
+            <span id="lbl-sfx-pause" class="pause-vol-label">Efectos</span>
+            <input type="range" id="range-sfx-pause" class="vol-slider" min="0" max="100" step="5" value="85" aria-label="Volumen de efectos" />
+            <span id="val-sfx-pause" class="vol-readout">85%</span>
+          </div>
+        </div>
         <div class="modal-actions">
           <button type="button" id="btn-resume" class="primary-btn">Reanudar</button>
           <button type="button" id="btn-onehand-pause" class="secondary-btn">Asistencia 1 Mano: NO</button>
@@ -568,6 +610,8 @@
         </div>
 
         <div id="empire-loot-box" class="emp-loot-strip hidden" data-testid="empire-loot-box"></div>
+
+        <div id="go-build-strip" class="go-build-strip hidden" data-testid="go-build-strip"></div>
 
         <div id="damage-report-box" class="damage-report hidden" data-testid="damage-report-box">
           <div class="dmg-report-title" id="dmg-report-title">REPORTE DE DAÑO POR ARMA</div>
