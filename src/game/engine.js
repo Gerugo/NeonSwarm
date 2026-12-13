@@ -311,6 +311,28 @@
     function setMuted(nextMuted) {
       userMuted = Boolean(nextMuted);
       applyMasterGain();
+      if (userMuted) {
+        if (musicTimerId) {
+          window.clearInterval(musicTimerId);
+          musicTimerId = null;
+        }
+      } else if (!isEffectivelyMuted()) {
+        if (ctx && ctx.state === 'suspended') {
+          try { ctx.resume().catch(function () {}); } catch (_e) {}
+        }
+        if (musicRunning && ctx) {
+          if (musicFilter) {
+            musicFilter.frequency.setTargetAtTime(musicDucked ? 460 : musicProfile.filterCutoff, ctx.currentTime, 0.08);
+          }
+          if (musicBus) {
+            musicBus.gain.setTargetAtTime((musicDucked ? 0.2 : 0.44) * musicVolume, ctx.currentTime, 0.08);
+          }
+          nextNoteTime = ctx.currentTime + 0.04;
+          if (!musicTimerId) {
+            musicTimerId = window.setInterval(musicSchedulerTick, 25);
+          }
+        }
+      }
       return isMuted();
     }
 
@@ -1579,11 +1601,15 @@
       if (api && api.system) {
         try {
           if (typeof api.system.isAudioEnabled === 'function') {
-            SoundFX.setSystemAudioEnabled(Boolean(api.system.isAudioEnabled()));
-            updateMuteIcons();
+            const ytAudio = Boolean(api.system.isAudioEnabled());
+            if (inYT) {
+              SoundFX.setSystemAudioEnabled(ytAudio);
+              updateMuteIcons();
+            }
           }
           if (typeof api.system.onAudioEnabledChange === 'function') {
             api.system.onAudioEnabledChange(function (isEnabled) {
+              if (!inYT) return;
               SoundFX.setSystemAudioEnabled(Boolean(isEnabled));
               updateMuteIcons();
               syncMetaUI();
@@ -1609,6 +1635,9 @@
       }
 
       if (!inYT || !api) {
+        SoundFX.setSystemAudioEnabled(true);
+        SoundFX.setMuted(true);
+        updateMuteIcons();
         cloudLoaded = true;
         cloudCanWrite = true;
         readyUnlocked = true;
@@ -4298,11 +4327,6 @@
   btnRestartPause.addEventListener('click', startNewRun);
   btnHomePause.addEventListener('click', returnToTitle);
   btnHomeOver.addEventListener('click', returnToTitle);
-  btnMuteHud.addEventListener('click', function (e) {
-    e.currentTarget.blur();
-    toggleMute();
-    syncMetaUI();
-  });
   btnMuteTitle.addEventListener('click', function (e) {
     e.currentTarget.blur();
     toggleMute();
@@ -4328,6 +4352,11 @@
       actionFn();
     });
   }
+
+  bindInstantActionButton(btnMuteHud, function () {
+    toggleMute();
+    syncMetaUI();
+  });
 
   bindInstantActionButton(btnDash, function () {
     triggerDash();

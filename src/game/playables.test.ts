@@ -60,6 +60,11 @@ function createMockElement(tagName = 'div') {
       listeners[ev] = listeners[ev] || [];
       listeners[ev].push(fn);
     },
+    _trigger: (ev: string, eventObj: unknown) => {
+      for (const fn of listeners[ev] || []) {
+        fn(eventObj);
+      }
+    },
     removeEventListener: () => {},
     appendChild: (child: unknown) => {
       (el.children as unknown[]).push(child);
@@ -386,4 +391,141 @@ test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze
   hooks.onAudio(false);
   assert.equal(audioSuspended, false); // ctx wasn't created yet without user gesture, no error thrown
   hooks.onAudio(true);
+});
+
+test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and Title audio freely', () => {
+  const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const fxCode = fs.readFileSync(path.join(rootDir, 'src/game/fx.js'), 'utf8');
+  const engineCode = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
+
+  const elementMap = new Map<string, Record<string, unknown>>();
+  const getEl = (id: string) => {
+    if (!elementMap.has(id)) elementMap.set(id, createMockElement(id.includes('canvas') ? 'canvas' : 'div'));
+    return elementMap.get(id)!;
+  };
+
+  const audioHooks: {onAudio: ((enabled: boolean) => void) | null} = {onAudio: null};
+  let rafId = 1;
+  let nowMs = 1000;
+
+  class MockAudioContext {
+    sampleRate = 44100;
+    currentTime = 0;
+    state = 'running';
+    destination = {};
+    createDynamicsCompressor() {
+      return {threshold: {value: 0}, knee: {value: 0}, ratio: {value: 0}, attack: {value: 0}, release: {value: 0}, connect: () => {}};
+    }
+    createGain() {
+      return {gain: {value: 0, setValueAtTime: () => {}, setTargetAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, connect: () => {}};
+    }
+    createBiquadFilter() {
+      return {type: 'lowpass', frequency: {value: 0, setValueAtTime: () => {}, setTargetAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, Q: {value: 0}, connect: () => {}};
+    }
+    createBuffer() {
+      return {getChannelData: () => new Float32Array(100)};
+    }
+    createBufferSource() {
+      return {buffer: null, connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    createOscillator() {
+      return {type: 'sine', frequency: {setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    resume() {
+      this.state = 'running';
+      return Promise.resolve();
+    }
+  }
+
+  const sandbox: Record<string, unknown> = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Float32Array,
+    Uint8Array,
+    Uint16Array,
+    Promise,
+    TextEncoder,
+    URLSearchParams,
+    Error,
+    navigator: {language: 'es-ES'},
+    performance: {now: () => nowMs},
+    localStorage: {getItem: () => null, setItem: () => {}},
+    AudioContext: MockAudioContext,
+    document: {
+      hidden: false,
+      documentElement: {lang: 'es'},
+      body: createMockElement('body'),
+      activeElement: null,
+      getElementById: (id: string) => getEl(id),
+      querySelector: () => createMockElement('div'),
+      querySelectorAll: () => [],
+      createElement: (tag: string) => createMockElement(tag),
+      addEventListener: () => {},
+    },
+    ytgame: {
+      IN_PLAYABLES_ENV: false,
+      system: {
+        isAudioEnabled: () => false,
+        onAudioEnabledChange: (cb: (enabled: boolean) => void) => {
+          audioHooks.onAudio = cb;
+        },
+        onPause: () => {},
+        onResume: () => {},
+        getLanguage: () => Promise.resolve('es'),
+      },
+    },
+    requestAnimationFrame: () => rafId++,
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    matchMedia: () => ({matches: false}),
+    location: {hostname: 'gerugo.itch.io', search: ''},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(logicCode, sandbox);
+  vm.runInNewContext(fxCode, sandbox);
+  vm.runInNewContext(engineCode, sandbox);
+
+  const btnMuteHud = getEl('btn-mute-hud') as {getAttribute: (k: string) => string; _trigger: (ev: string, e: unknown) => void};
+  const btnMuteTitle = getEl('btn-mute-title') as {getAttribute: (k: string) => string; _trigger: (ev: string, e: unknown) => void};
+  const btnOpt = getEl('btn-toggle-sound-opt') as {getAttribute: (k: string) => string};
+
+  assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'true', 'Standalone / itch.io must default to muted');
+  assert.equal(btnMuteTitle.getAttribute('aria-pressed'), 'true');
+  assert.equal(btnOpt.getAttribute('aria-pressed'), 'false');
+
+  // Even if YT stub fires a mute signal, standalone player remains free to unmute
+  if (audioHooks.onAudio) audioHooks.onAudio(false);
+
+  btnMuteHud._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnMuteHud});
+  assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'false', 'HUD mute button must unmute on itch.io');
+  assert.equal(btnMuteTitle.getAttribute('aria-pressed'), 'false');
+  assert.equal(btnOpt.getAttribute('aria-pressed'), 'true');
+
+  nowMs += 500;
+  btnMuteHud._trigger('pointerdown', {
+    pointerType: 'touch',
+    button: 0,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+    currentTarget: btnMuteHud,
+  });
+  assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'true', 'HUD mute pointerdown must re-mute cleanly');
+
+  btnMuteTitle._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnMuteTitle});
+  assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'false', 'Title mute button must unmute cleanly');
 });
