@@ -81,13 +81,13 @@ test('dist/ build satisfies YouTube Playables structure, CSP, URLs, copy, and si
   const distFiles = fs.readdirSync(distDir);
   assert.deepEqual(
     distFiles.slice().sort(),
-    ['engine.js', 'index.html', 'logic.js', 'styles.css'],
-    'dist/ should contain only the 4 clean flat bundle files'
+    ['engine.js', 'fx.js', 'index.html', 'logic.js', 'styles.css'],
+    'dist/ should contain only the 5 clean flat bundle files'
   );
 
   const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
   const scriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)];
-  assert.ok(scriptTags.length >= 3, 'Expected YouTube SDK script plus logic.js and engine.js');
+  assert.ok(scriptTags.length >= 4, 'Expected YouTube SDK script plus logic.js, fx.js, and engine.js');
   assert.match(
     scriptTags[0][1],
     /src=["']https:\/\/www\.youtube\.com\/game_api\/v1["']/i,
@@ -151,6 +151,15 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.ok(engineSrc.includes('isOnScreen'), 'Auto-targeting and boss damage must require enemies to be on screen');
   assert.ok(engineSrc.includes('playerStillTimer'), 'Anti-camping lock-on strike must pressure stationary players');
   assert.equal(engineSrc.includes("enemy.type === 'tank' && Math.random() < 0.08"), false, 'Regular tanks must not spawn free chest pickups');
+  assert.ok(engineSrc.includes('NeonSwarmFX'), 'Engine must integrate NeonSwarmFX compositor, space grid, and fracture pool');
+  assert.ok(engineSrc.includes('shieldRipples'), 'Engine must render localized Boss hexagonal shield ripples');
+  assert.ok(engineSrc.includes('gfxQuality'), 'Engine must expose persisted graphics quality setting');
+
+  const cssSrc = fs.readFileSync(path.join(rootDir, 'src/game/styles.css'), 'utf8');
+  assert.ok(cssSrc.includes('@starting-style'), 'CSS must use @starting-style modal entry transitions');
+  assert.ok(cssSrc.includes('transition-behavior: allow-discrete'), 'CSS must use separate transition-behavior: allow-discrete');
+  assert.ok(cssSrc.includes('in oklab'), 'CSS must use perceptual oklab interpolation for gradients and mixes');
+  assert.ok(cssSrc.includes('prefers-reduced-motion: reduce'), 'CSS must respect reduced-motion preferences');
 
   const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
   const logicBox: {globalThis?: Record<string, unknown>; NeonSwarmLogic?: {buildDamageReport: (log: Record<string, number>, lang: string) => Array<{id: string; label: string}>}} = {};
@@ -176,6 +185,7 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
 
 test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze, and error resilience', async () => {
   const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const fxCode = fs.readFileSync(path.join(rootDir, 'src/game/fx.js'), 'utf8');
   const engineCode = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
 
   const events: string[] = [];
@@ -251,6 +261,9 @@ test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze
     Object,
     Set,
     Map,
+    Float32Array,
+    Uint8Array,
+    Uint16Array,
     Promise,
     TextEncoder,
     URLSearchParams,
@@ -338,6 +351,7 @@ test('YTPlayables SDK lifecycle honors firstFrameReady < gameReady, pause freeze
   sandbox.globalThis = sandbox;
 
   vm.runInNewContext(logicCode, sandbox);
+  vm.runInNewContext(fxCode, sandbox);
   vm.runInNewContext(engineCode, sandbox);
 
   // Debug hook should NOT be exposed off localhost/127.0.0.1

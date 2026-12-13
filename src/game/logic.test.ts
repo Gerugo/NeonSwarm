@@ -80,6 +80,7 @@ interface MetaState {
     topWeapons: string[];
   }>;
   language?: string;
+  gfxQuality?: string;
   dailyScores: Record<string, unknown>;
   missions?: Array<{ id: string; progress: number }>;
   ftueFlags?: { planet: boolean; ult: boolean; dash: boolean; empireTutorial?: boolean };
@@ -350,6 +351,7 @@ interface NeonSwarmLogicApi {
   SECTOR_BIOMES: Record<string | number, { id: string; bg: string; nebA: string; nebB: string; gridMinor: string; gridMajor: string }>;
   MISSION_CATALOG: Array<{ id: string; metric: string; target: number; reward: number; titleEs: string; titleEn: string }>;
   normalizeLanguage(rawLang: string | null | undefined): 'es' | 'en';
+  normalizeGfxQuality(rawQuality?: unknown): 'auto' | 'ultra' | 'high' | 'classic';
   ensureActiveMissions(meta?: { missions?: Array<{ id: string; progress: number }> }): Array<{ id: string; progress: number }>;
   applyRunToMissions(
     meta: MetaState,
@@ -1526,6 +1528,105 @@ test('getBuildSummary and getEvolutionCodex map upgrades, ready/owned states, an
   assert.equal(plasmaReq.name, 'Plasma Overcharge');
   assert.equal(plasmaReq.current, 3);
   assert.equal(plasmaReq.met, true);
+});
+
+interface NeonSwarmFxApi {
+  parseCssColor(col: string): [number, number, number];
+  createSpaceTimeGrid(cols?: number, rows?: number): {
+    ox: Float32Array;
+    oy: Float32Array;
+    applyImpulse(wx: number, wy: number, radius: number, force: number): void;
+    update(dt: number, camX: number, camY: number, viewW: number, viewH: number, wells: Array<{ x: number; y: number; radius: number; strength: number }>, beat: number): void;
+    reset(): void;
+  };
+  createFracturePool(maxShards?: number): {
+    spawn(x: number, y: number, radius: number, color: string, count: number, baseAngle: number, isHeavy?: boolean): void;
+    update(dt: number, wells: Array<{ x: number; y: number; auraRadius?: number }>, sings: Array<{ x: number; y: number; radius?: number }>): void;
+    getActiveCount(): number;
+    reset(): void;
+  };
+  createCompositor(hostEl: unknown, srcCanvas: unknown): {
+    isActive(): boolean;
+    getStatus(): { backend: string; quality: string; effectiveTier: string };
+    setQuality(mode: string): void;
+    renderFrame(frame: Record<string, unknown>): boolean;
+  };
+}
+
+function loadFxModule(): NeonSwarmFxApi {
+  const fxPath = path.resolve(process.cwd(), 'src/game/fx.js');
+  const code = fs.readFileSync(fxPath, 'utf8');
+  const sandbox: Record<string, unknown> = {
+    Math,
+    Float32Array,
+    Map,
+    Promise,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    isFinite,
+    isNaN,
+    parseInt
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.runInNewContext(code, sandbox);
+  assert.ok(sandbox.NeonSwarmFX, 'Expected NeonSwarmFX to be attached to globalThis');
+  return sandbox.NeonSwarmFX as NeonSwarmFxApi;
+}
+
+test('Graphics quality settings normalize invalid inputs and merge newest cloud preference', () => {
+  const def = Logic.createDefaultMetaState();
+  assert.equal(def.gfxQuality, 'auto');
+  assert.equal(Logic.normalizeGfxQuality('ultra'), 'ultra');
+  assert.equal(Logic.normalizeGfxQuality('classic'), 'classic');
+  assert.equal(Logic.normalizeGfxQuality('bogus'), 'auto');
+
+  const parsedBad = Logic.parseMetaState(JSON.stringify({ gfxQuality: 'extreme' }));
+  assert.equal(parsedBad.gfxQuality, 'auto');
+  const parsedHigh = Logic.parseMetaState(JSON.stringify({ gfxQuality: 'high' }));
+  assert.equal(parsedHigh.gfxQuality, 'high');
+
+  const merged = Logic.mergeCloudSave(
+    { updatedAt: 100, meta: { ...def, gfxQuality: 'high' } },
+    { updatedAt: 250, meta: { ...def, gfxQuality: 'ultra' } }
+  );
+  assert.equal(merged.meta.gfxQuality, 'ultra');
+});
+
+test('NeonSwarmFX space-time grid, fracture pool, and compositor fallback stay finite and safe', () => {
+  const FX = loadFxModule();
+  const rgb = FX.parseCssColor('#22e8ff');
+  assert.equal(rgb.length, 3);
+  assert.ok(rgb[2] > 0.9);
+
+  const grid = FX.createSpaceTimeGrid(9, 14);
+  grid.applyImpulse(0, 0, 140, 260);
+  grid.update(0.016, 0, 0, 390, 693, [{ x: 40, y: 20, radius: 140, strength: 680 }], 0.8);
+  let nonZero = 0;
+  for (let i = 0; i < grid.ox.length; i++) {
+    assert.ok(Number.isFinite(grid.ox[i]) && Number.isFinite(grid.oy[i]));
+    assert.ok(Math.abs(grid.ox[i]) <= 34.1 && Math.abs(grid.oy[i]) <= 34.1);
+    if (Math.abs(grid.ox[i]) + Math.abs(grid.oy[i]) > 0.01) nonZero++;
+  }
+  assert.ok(nonZero > 0, 'Grid impulses/wells must deform elastic lattice');
+
+  const fractures = FX.createFracturePool(32);
+  fractures.spawn(50, 50, 16, '#ffd166', 6, 0, true);
+  assert.equal(fractures.getActiveCount(), 6);
+  fractures.update(0.016, [{ x: 0, y: 0, auraRadius: 150 }], [{ x: 10, y: 10, radius: 90 }]);
+  assert.equal(fractures.getActiveCount(), 6);
+  for (let t = 0; t < 20; t++) {
+    fractures.update(0.05, [], []);
+  }
+  assert.equal(fractures.getActiveCount(), 0, 'Fractures must expire cleanly after maxLife');
+
+  const comp = FX.createCompositor(null, null);
+  assert.equal(comp.isActive(), false);
+  assert.equal(comp.getStatus().backend, 'canvas2d');
+  assert.equal(comp.renderFrame({}), false);
 });
 
 

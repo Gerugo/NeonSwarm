@@ -15,9 +15,30 @@
   --accent-lime: #8cff24;
   --accent-violet: #a86bff;
   --accent-danger: #ff3b5c;
+  --biome-accent: #22e8ff;
+  --biome-glow: rgba(34, 232, 255, 0.22);
+  --in-oklab: ;
+  --in-oklch: ;
   --font-display: 'Avenir Next', 'SF Pro Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Consolas', ui-monospace, monospace;
   --yt-safe-top: env(safe-area-inset-top, 0px);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+    --in-oklch: in oklch;
+  }
+}
+
+@supports (color: color(display-p3 0 1 1)) {
+  :root {
+    --accent-cyan: color(display-p3 0.14 0.91 1);
+    --accent-magenta: color(display-p3 1 0.18 0.54);
+    --accent-amber: color(display-p3 1 0.64 0.16);
+    --accent-lime: color(display-p3 0.56 1 0.14);
+    --accent-violet: color(display-p3 0.68 0.42 1);
+  }
 }
 
 body.yt-env {
@@ -80,11 +101,28 @@ body {
 }
 
 #game-canvas {
+  position: relative;
+  z-index: 0;
   display: block;
   width: 100%;
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+}
+
+#game-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  display: none;
+}
+
+.game-fx-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* Shared Overlay Layer (Pointer Pass-Through) */
@@ -2968,4 +3006,131 @@ body {
   border-radius: 10px;
   background: rgba(10, 18, 34, 0.72);
   border: 1px dashed rgba(120, 165, 225, 0.2);
+}
+
+/* ========== 2026 VISUAL OVERHAUL: P3 / OKLAB, @starting-style, HOLO CARDS ========== */
+.xp-fill {
+  background: linear-gradient(to right var(--in-oklch), var(--accent-cyan), var(--accent-violet));
+}
+
+body[data-overdrive="1"] #game-shell {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 209, 102, 0.52),
+    0 0 0 1px rgba(255, 209, 102, 0.48),
+    0 0 46px rgba(255, 209, 102, 0.24);
+}
+
+.modal-card {
+  border-color: color-mix(in oklab, var(--biome-accent, var(--accent-cyan)) 34%, rgba(110, 165, 235, 0.28));
+  background: linear-gradient(to bottom var(--in-oklab), rgba(13, 21, 40, 0.96), rgba(8, 13, 26, 0.96));
+}
+
+.modal-screen {
+  opacity: 1;
+  transition: display, opacity ease-out;
+  transition-duration: 0.2s;
+  transition-behavior: allow-discrete;
+}
+
+.modal-screen .modal-card {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition: opacity 0.22s ease-out, translate 0.22s cubic-bezier(0.16, 1, 0.3, 1), scale 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .modal-screen {
+    opacity: 0;
+  }
+  .modal-screen .modal-card {
+    opacity: 0;
+    translate: 0 14px;
+    scale: 0.96;
+  }
+}
+
+.modal-screen.hidden {
+  opacity: 0;
+}
+
+.modal-screen.hidden .modal-card {
+  opacity: 0;
+  translate: 0 10px;
+  scale: 0.96;
+}
+
+.upgrade-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transform: perspective(640px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+}
+
+.upgrade-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle 120px at var(--holo-x, 50%) var(--holo-y, 20%),
+    color-mix(in oklab, var(--accent-cyan) 28%, rgba(255, 255, 255, 0.22)) 0%,
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+  transition: opacity 160ms ease;
+}
+
+.upgrade-card:hover::after,
+.upgrade-card.is-evolution::after {
+  opacity: 0.85;
+}
+
+.upgrade-card.is-evolution::after {
+  background: linear-gradient(
+    125deg var(--in-oklch),
+    rgba(255, 209, 102, 0.16),
+    rgba(34, 232, 255, 0.12),
+    rgba(255, 51, 133, 0.14)
+  );
+}
+
+.upgrade-card:hover {
+  transform: perspective(640px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-screen .modal-card,
+  .modal-screen.hidden .modal-card {
+    translate: none;
+    scale: 1;
+    transition-duration: 0.1s;
+  }
+  @starting-style {
+    .modal-screen .modal-card {
+      translate: none;
+      scale: 1;
+    }
+  }
+  .upgrade-card,
+  .upgrade-card:hover {
+    transform: none;
+  }
+  .upgrade-card::after {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .modal-card,
+  .upgrade-card,
+  .primary-btn,
+  .secondary-btn,
+  .toggle-btn {
+    border: 1px solid CanvasText;
+  }
+  .upgrade-card:hover {
+    border-color: Highlight;
+  }
 }

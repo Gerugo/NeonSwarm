@@ -122,18 +122,21 @@ async function runBuild() {
 
   const cssSrc = fs.readFileSync(path.join(rootDir, 'src/game/styles.css'), 'utf8');
   const logicSrc = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const fxSrc = fs.readFileSync(path.join(rootDir, 'src/game/fx.js'), 'utf8');
   const engineSrc = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
   const htmlSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 
-  const [cssOut, logicOut, engineOut] = await Promise.all([
+  const [cssOut, logicOut, fxOut, engineOut] = await Promise.all([
     transform(cssSrc, {loader: 'css', minify: true}),
     transform(logicSrc, {loader: 'js', target: 'es2020', minify: true, legalComments: 'none'}),
+    transform(fxSrc, {loader: 'js', target: 'es2020', minify: true, legalComments: 'none'}),
     transform(engineSrc, {loader: 'js', target: 'es2020', minify: true, legalComments: 'none'}),
   ]);
 
   let distHtml = htmlSrc
     .replace('./src/game/styles.css', './styles.css')
     .replace('./src/game/logic.js', './logic.js')
+    .replace('./src/game/fx.js', './fx.js')
     .replace('./src/game/engine.js', './engine.js')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/\r?\n\s*\r?\n+/g, '\n');
@@ -150,6 +153,7 @@ async function runBuild() {
     {name: 'index.html', data: Buffer.from(distHtml, 'utf8')},
     {name: 'styles.css', data: Buffer.from(cssOut.code, 'utf8')},
     {name: 'logic.js', data: Buffer.from(logicOut.code, 'utf8')},
+    {name: 'fx.js', data: Buffer.from(fxOut.code, 'utf8')},
     {name: 'engine.js', data: Buffer.from(engineOut.code, 'utf8')},
   ];
 

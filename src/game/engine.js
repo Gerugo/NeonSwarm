@@ -2,6 +2,7 @@
   'use strict';
 
   const Logic = window.NeonSwarmLogic;
+  const FX = typeof window !== 'undefined' ? window.NeonSwarmFX : (typeof globalThis !== 'undefined' ? globalThis.NeonSwarmFX : null);
 
   /* =====================================================================
    * 1. PROCEDURAL WEB AUDIO API SYNTHESIZER & RHYTHMIC MUSIC ENGINE
@@ -649,7 +650,18 @@
    * =================================================================== */
   const shellEl = document.getElementById('game-shell');
   const canvas = document.getElementById('game-canvas');
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const fxLayerEl = document.getElementById('game-fx-layer');
+  const supportsP3 = Boolean(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(color-gamut: p3)').matches);
+  let ctx = null;
+  if (supportsP3) {
+    try { ctx = canvas.getContext('2d', { alpha: true, colorSpace: 'display-p3' }); } catch (_e) { ctx = null; }
+  }
+  if (!ctx) {
+    try { ctx = canvas.getContext('2d', { alpha: true }); } catch (_e) { ctx = canvas.getContext('2d'); }
+  }
+  const fxCompositor = FX && fxLayerEl ? FX.createCompositor(fxLayerEl, canvas) : null;
+  const spaceGrid = FX ? FX.createSpaceTimeGrid(13, 22) : null;
+  const fracturePool = FX ? FX.createFracturePool(132) : null;
 
   const hudEl = document.getElementById('hud');
   const titleScreenEl = document.getElementById('title-screen');
@@ -818,6 +830,8 @@
   const hangarSkinHintEl = document.getElementById('hangar-skin-hint');
   const btnToggleOneHand = document.getElementById('btn-toggle-onehand');
   const btnOneHandPause = document.getElementById('btn-onehand-pause');
+  const btnToggleGfx = document.getElementById('btn-toggle-gfx');
+  const btnGfxPause = document.getElementById('btn-gfx-pause');
 
   const rouletteScreenEl = document.getElementById('roulette-screen');
   const rouletteKickerEl = document.getElementById('roulette-kicker');
@@ -885,6 +899,9 @@
     worldScale = cssW / LOGICAL_WIDTH;
     viewW = LOGICAL_WIDTH;
     viewH = cssH / worldScale;
+    if (fxCompositor) {
+      fxCompositor.resize(canvas.width, canvas.height);
+    }
   }
 
   if (typeof ResizeObserver !== 'undefined') {
@@ -943,6 +960,16 @@
   }
   let ringCursor = 0;
 
+  const fxRipples = [];
+  let fxChroma = 0;
+
+  function triggerFxChroma(amount, zoomBoost) {
+    fxChroma = Math.min(1.0, Math.max(fxChroma, amount || 0.25));
+    if (zoomBoost && typeof camera !== 'undefined' && camera) {
+      camera.zoom = Math.min(1.06, Math.max(camera.zoom || 1, 1 + zoomBoost));
+    }
+  }
+
   function spawnShockwave(x, y, maxR, color, duration, lineWidth) {
     const r = shockwaves[ringCursor];
     ringCursor = (ringCursor + 1) % MAX_RINGS;
@@ -955,6 +982,21 @@
     r.maxLife = duration || 0.26;
     r.color = color;
     r.width = lineWidth || 2.5;
+
+    if (spaceGrid && maxR >= 40) {
+      spaceGrid.applyImpulse(x, y, maxR * 1.15, Math.min(340, (maxR || 60) * 2.2));
+    }
+    if (maxR >= 42 && fxRipples.length < 6) {
+      fxRipples.push({
+        x: x,
+        y: y,
+        r: 8,
+        maxR: Math.min(260, maxR * 1.12),
+        life: duration || 0.3,
+        maxLife: duration || 0.3,
+        strength: Math.min(1.0, 0.36 + (maxR / 180) * 0.48)
+      });
+    }
   }
 
   const MAX_FLOAT_TEXTS = 72;
@@ -1118,7 +1160,14 @@
       auto_hud_off: 'AUTO: NO',
       codex_recipes_title: 'RECETAS DE EVOLUCIÓN DORADA',
       codex_history_title: 'HISTORIAL RECIENTE (ÚLTIMAS 5)',
-      codex_history_empty: 'Completa una partida para registrar tu historial y builds.'
+      codex_history_empty: 'Completa una partida para registrar tu historial y builds.',
+      opt_gfx_title: 'Gráficos HDR GPU',
+      opt_gfx_desc: 'Bloom HDR, sombras planetarias y nebulosa WebGPU / WebGL2',
+      gfx_pause: 'Gráficos: ',
+      gfx_auto: 'AUTO',
+      gfx_ultra: 'ULTRA',
+      gfx_high: 'ALTA',
+      gfx_classic: 'CLÁSICO'
     },
     en: {
       mode_campaign: 'Campaign',
@@ -1228,7 +1277,14 @@
       auto_hud_off: 'AUTO: OFF',
       codex_recipes_title: 'GOLDEN EVOLUTION RECIPES',
       codex_history_title: 'RECENT RUNS (LAST 5)',
-      codex_history_empty: 'Finish a run to record your builds and results.'
+      codex_history_empty: 'Finish a run to record your builds and results.',
+      opt_gfx_title: 'HDR GPU Graphics',
+      opt_gfx_desc: 'HDR Bloom, planetary shadows & WebGPU / WebGL2 nebula',
+      gfx_pause: 'Graphics: ',
+      gfx_auto: 'AUTO',
+      gfx_ultra: 'ULTRA',
+      gfx_high: 'HIGH',
+      gfx_classic: 'CLASSIC'
     }
   };
 
@@ -1277,6 +1333,8 @@
     setTxt('pause-build-title', t('pause_build_title'));
     setTxt('opt-onehand-title', t('opt_onehand_title'));
     setTxt('opt-onehand-desc', t('opt_onehand_desc'));
+    setTxt('opt-gfx-title', t('opt_gfx_title'));
+    setTxt('opt-gfx-desc', t('opt_gfx_desc'));
     setTxt('levelup-heading', t('levelup_heading'));
     setTxt('roulette-kicker', t('roulette_kicker'));
     setTxt('roulette-heading', t('roulette_heading'));
@@ -1718,6 +1776,7 @@
   const camera = {
     x: 0,
     y: 0,
+    zoom: 1,
     shakeTrauma: 0,
     shakeX: 0,
     shakeY: 0
@@ -2344,6 +2403,12 @@
         autoHudLabelEl.textContent = autoOn ? t('auto_hud_on') : t('auto_hud_off');
       }
     }
+    syncGfxButtonsUI();
+    if (typeof document !== 'undefined' && document.body && document.body.style && typeof document.body.style.setProperty === 'function') {
+      const bio = getActiveBiome();
+      document.body.style.setProperty('--biome-accent', bio.accent || '#22e8ff');
+      document.body.style.setProperty('--biome-glow', bio.nebA || 'rgba(34, 232, 255, 0.2)');
+    }
     updateVolumeUI();
 
     if (hangar3D.open) {
@@ -2545,11 +2610,31 @@
     }
   }
 
+  function syncGfxButtonsUI() {
+    const gfxMode = Logic.normalizeGfxQuality(metaState.gfxQuality);
+    if (fxCompositor) {
+      fxCompositor.setQuality(gfxMode);
+    }
+    const fxStatus = fxCompositor ? fxCompositor.getStatus() : { backend: 'canvas2d' };
+    const backendTag = gfxMode === 'classic' || fxStatus.backend === 'canvas2d'
+      ? ''
+      : (fxStatus.backend === 'webgpu' ? ' · WebGPU' : ' · WebGL2');
+    const gfxLabel = t('gfx_' + gfxMode) + backendTag;
+    if (btnToggleGfx) {
+      btnToggleGfx.textContent = gfxLabel;
+      btnToggleGfx.classList.toggle('off', gfxMode === 'classic');
+    }
+    if (btnGfxPause) {
+      btnGfxPause.textContent = t('gfx_pause') + gfxLabel;
+    }
+  }
+
   function openHangarModal(initialTab) {
     hangar3D.open = true;
     hangar3D.tab = initialTab || 'ships';
     const idx = Logic.SHIP_CATALOG.findIndex(function (s) { return s.id === metaState.selectedShip; });
     hangar3D.previewShipIndex = idx >= 0 ? idx : 0;
+    syncGfxButtonsUI();
     switchHangarTab(hangar3D.tab);
     hangarScreenEl.classList.remove('hidden');
     renderHangarUI();
@@ -3208,6 +3293,8 @@
     SoundFX.dash();
     Haptics.dash();
     addShake(0.16);
+    triggerFxChroma(0.28, 0.025);
+    if (spaceGrid) spaceGrid.applyImpulse(player.x, player.y, 130, 260);
     spawnShockwave(player.x, player.y, 44, '#22e8ff', 0.22, 2.4);
     spawnBurst(player.x, player.y, '#22e8ff', 10, 60, 175, 1.8, 3.6, 0.26);
     return true;
@@ -3372,9 +3459,22 @@
 
     camera.x = player.x;
     camera.y = player.y;
+    camera.zoom = 1;
     camera.shakeTrauma = 0;
     camera.shakeX = 0;
     camera.shakeY = 0;
+    fxChroma = 0;
+    fxRipples.length = 0;
+    if (spaceGrid) spaceGrid.reset();
+    if (fracturePool) fracturePool.reset();
+    if (typeof document !== 'undefined' && document.body) {
+      const bio = getActiveBiome();
+      if (document.body.style && typeof document.body.style.setProperty === 'function') {
+        document.body.style.setProperty('--biome-accent', bio.accent || '#22e8ff');
+        document.body.style.setProperty('--biome-glow', bio.nebA || 'rgba(34, 232, 255, 0.2)');
+      }
+      if (document.body.dataset) document.body.dataset.overdrive = '0';
+    }
 
     elapsedTime = 0;
     kills = 0;
@@ -3555,6 +3655,7 @@
     if (btnOneHandPause) {
       btnOneHandPause.textContent = t('onehand_pause') + (metaState.oneHandAssist ? t('yes') : t('no'));
     }
+    syncGfxButtonsUI();
     renderPauseBuildUI();
     updateVolumeUI();
     pauseScreenEl.classList.remove('hidden');
@@ -3647,6 +3748,24 @@
         '</div>';
       btn.addEventListener('click', function () {
         selectUpgrade(c.id);
+      });
+      btn.addEventListener('pointermove', function (ev) {
+        if (ev.pointerType === 'touch' || !btn.style || !btn.style.setProperty) return;
+        const rect = btn.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const px = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+        const py = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+        btn.style.setProperty('--holo-x', (px * 100).toFixed(1) + '%');
+        btn.style.setProperty('--holo-y', (py * 100).toFixed(1) + '%');
+        btn.style.setProperty('--tilt-x', ((0.5 - py) * 6).toFixed(2) + 'deg');
+        btn.style.setProperty('--tilt-y', ((px - 0.5) * 6).toFixed(2) + 'deg');
+      });
+      btn.addEventListener('pointerleave', function () {
+        if (!btn.style || !btn.style.setProperty) return;
+        btn.style.setProperty('--holo-x', '50%');
+        btn.style.setProperty('--holo-y', '20%');
+        btn.style.setProperty('--tilt-x', '0deg');
+        btn.style.setProperty('--tilt-y', '0deg');
       });
       upgradeCardsEl.appendChild(btn);
     }
@@ -4286,6 +4405,16 @@
       saveMetaState();
     });
   }
+  function cycleGfxQualityMode() {
+    const order = ['auto', 'ultra', 'high', 'classic'];
+    const cur = Logic.normalizeGfxQuality(metaState.gfxQuality);
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    metaState.gfxQuality = next;
+    SoundFX.gem();
+    saveMetaState();
+  }
+  if (btnToggleGfx) btnToggleGfx.addEventListener('click', cycleGfxQualityMode);
+  if (btnGfxPause) btnGfxPause.addEventListener('click', cycleGfxQualityMode);
 
   // Title Mode Switcher, Sector Carousel, Hangar & Daily Leaderboard handlers
   modeTabEls.forEach(function (tab) {
@@ -4484,6 +4613,9 @@
       SoundFX.asteroidBreak();
       Haptics.crit();
       addShake(ast.isExplosive ? 0.42 : 0.18);
+      if (fracturePool) {
+        fracturePool.spawn(ast.x, ast.y, ast.radius, ast.isExplosive ? '#ff9e2c' : '#9bb4d8', 6, ast.rotation, true);
+      }
 
       if (ast.isExplosive) {
         const blastR = 104;
@@ -4538,6 +4670,7 @@
     SoundFX.overload();
     Haptics.overload();
     addShake(0.45);
+    triggerFxChroma(0.5, 0.045);
     spawnShockwave(planet.x, planet.y, planet.auraRadius * 1.25, '#ffd166', 0.42, 4.5);
     spawnBurst(planet.x, planet.y, planet.accent, 22, 65, 210, 2.2, 4.6, 0.42);
     const isEnOv = getActiveLang() === 'en';
@@ -4685,7 +4818,8 @@
       bossName: bossName,
       bossMesh: type === 'boss' ? ((options.isSectorBoss && activeSector && activeSector.bossMesh) || 'octahedron') : null,
       shieldAngle: 0,
-      shieldNodes: shieldNodes
+      shieldNodes: shieldNodes,
+      shieldRipples: type === 'boss' ? [] : null
     });
 
     if (type === 'boss') {
@@ -4760,6 +4894,7 @@
     ultimateState = consumed.state;
     ultActivations += 1;
     Haptics.ultimate();
+    triggerFxChroma(0.45, 0.038);
     const skill = consumed.skill;
     const power = stats.ultimatePower || 1;
 
@@ -4895,6 +5030,14 @@
         }
       }
       if (aliveNode) {
+        if (enemy.shieldRipples && enemy.shieldRipples.length < 6) {
+          enemy.shieldRipples.push({
+            angle: Math.atan2(-knockDirY || 0, -knockDirX || 0),
+            life: 0.42,
+            maxLife: 0.42,
+            color: res.isCrit ? '#ffd166' : '#7ef0ff'
+          });
+        }
         if (sourceKey !== 'main') {
           const shieldDmg = Math.max(1, Math.round(dmg * 0.50));
           aliveNode.hp -= shieldDmg;
@@ -4907,6 +5050,8 @@
             SoundFX.explosion();
             Haptics.crit();
             addShake(0.32);
+            triggerFxChroma(0.45, 0.045);
+            if (fracturePool) fracturePool.spawn(sx, sy, 14, '#7ef0ff', 6, sAng, true);
             grantUltimateEnergy(30);
             spawnShockwave(sx, sy, 48, '#ffd166', 0.28, 3.0);
             spawnBurst(sx, sy, '#ffd166', 14, 55, 175, 2, 3.8, 0.34);
@@ -5058,6 +5203,7 @@
       SoundFX.explosion();
       Haptics.boss();
       addShake(0.75);
+      triggerFxChroma(0.65, 0.055);
       hitstopTimer = Math.max(hitstopTimer, 0.065);
       spawnShockwave(enemy.x, enemy.y, 130, '#ffd166', 0.42, 4);
       spawnBurst(enemy.x, enemy.y, '#ff2957', 28, 70, 260, 2.5, 5.5, 0.5);
@@ -5072,6 +5218,18 @@
     } else {
       addShake(0.08);
       spawnBurst(enemy.x, enemy.y, enemy.color, 10, 45, 145, 1.8, 3.4, 0.28);
+    }
+
+    if (fracturePool) {
+      fracturePool.spawn(
+        enemy.x,
+        enemy.y,
+        enemy.radius,
+        enemy.type === 'boss' ? '#ffd166' : enemy.color,
+        enemy.type === 'boss' ? 14 : (isHeavy ? 7 : 4),
+        enemy.angle,
+        isHeavy
+      );
     }
 
     koFragments.push({
@@ -5190,7 +5348,8 @@
         pierceLeft: stats.pierceCount || 0,
         hitIds: {},
         color: stats.evoClusterRain ? '#ffd166' : ship.primaryColor,
-        life: (stats.range + 90) / stats.projectileSpeed
+        life: (stats.range + 90) / stats.projectileSpeed,
+        trail: []
       });
     }
 
@@ -5259,6 +5418,7 @@
     SoundFX.playerHurt();
     Haptics.hurt();
     addShake(0.55);
+    triggerFxChroma(0.75, 0.032);
     hitstopTimer = Math.max(hitstopTimer, 0.045);
     spawnFloatText(player.x, player.y - 22, '-' + Math.round(amount), '#ff3b5c', true);
     spawnBurst(player.x, player.y, '#ff3b5c', 14, 65, 195, 2, 4, 0.34);
@@ -5293,6 +5453,7 @@
     }
 
     // Update pooled visual particles, shockwaves, float texts & KO ghosts
+    const hasGravityOrSing = visiblePlanets.length > 0 || singularities.length > 0;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = particles[i];
       if (!p.active) continue;
@@ -5301,11 +5462,60 @@
         p.active = false;
         continue;
       }
+      if (hasGravityOrSing) {
+        for (let gp = 0; gp < visiblePlanets.length; gp++) {
+          const pl = visiblePlanets[gp];
+          if (pl.type !== 'gravity') continue;
+          const gdx = pl.x - p.x;
+          const gdy = pl.y - p.y;
+          const gdSq = gdx * gdx + gdy * gdy;
+          const gr = pl.auraRadius || 120;
+          if (gdSq > 36 && gdSq < gr * gr) {
+            const gd = Math.sqrt(gdSq);
+            p.vx += (gdx / gd) * 210 * dt;
+            p.vy += (gdy / gd) * 210 * dt;
+          }
+        }
+        for (let sg = 0; sg < singularities.length; sg++) {
+          const sv = singularities[sg];
+          const sdx = sv.x - p.x;
+          const sdy = sv.y - p.y;
+          const sdSq = sdx * sdx + sdy * sdy;
+          const sr = (sv.radius || 76) * 1.5;
+          if (sdSq > 16 && sdSq < sr * sr) {
+            const sd = Math.sqrt(sdSq);
+            p.vx += ((sdx / sd) * 380 - (sdy / sd) * 180) * dt;
+            p.vy += ((sdy / sd) * 380 + (sdx / sd) * 180) * dt;
+          }
+        }
+      }
       const damp = Math.pow(p.drag, dt * 60);
       p.vx *= damp;
       p.vy *= damp;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+    }
+
+    if (fxChroma > 0) {
+      fxChroma = Math.max(0, fxChroma - dt * 2.8);
+    }
+    if (camera.zoom && Math.abs(camera.zoom - 1) > 0.0005) {
+      camera.zoom += (1 - camera.zoom) * (1 - Math.exp(-8.5 * dt));
+    } else {
+      camera.zoom = 1;
+    }
+    for (let i = fxRipples.length - 1; i >= 0; i--) {
+      const rp = fxRipples[i];
+      rp.life -= dt;
+      if (rp.life <= 0) {
+        fxRipples.splice(i, 1);
+        continue;
+      }
+      const prog = 1 - rp.life / rp.maxLife;
+      rp.r = 8 + (rp.maxR - 8) * (1 - Math.pow(1 - prog, 2.6));
+    }
+    if (fracturePool) {
+      fracturePool.update(dt, visiblePlanets, singularities);
     }
 
     for (let i = 0; i < MAX_RINGS; i++) {
@@ -5369,6 +5579,9 @@
       for (let i = 0; i < attractSwarm.length; i++) {
         attractSwarm[i].angle += attractSwarm[i].speed * dt;
       }
+      if (spaceGrid) {
+        spaceGrid.update(dt, elapsedTime * 14 + titleParallax.x, -elapsedTime * 20 + titleParallax.y, viewW, viewH, [], SoundFX.getBeatPulse() * 0.45);
+      }
       return;
     }
 
@@ -5402,6 +5615,26 @@
 
     elapsedTime += simDt;
     comboState = Logic.stepComboState(comboState, simDt);
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.overdrive = comboState.overdriveTimer > 0 ? '1' : '0';
+    }
+    if (spaceGrid) {
+      const gridWells = [];
+      for (let gp = 0; gp < visiblePlanets.length; gp++) {
+        const pl = visiblePlanets[gp];
+        gridWells.push({
+          x: pl.x,
+          y: pl.y,
+          radius: pl.auraRadius || 120,
+          strength: pl.type === 'gravity' ? 680 : 280
+        });
+      }
+      for (let sg = 0; sg < singularities.length; sg++) {
+        const sv = singularities[sg];
+        gridWells.push({ x: sv.x, y: sv.y, radius: (sv.radius || 76) * 1.4, strength: 880 });
+      }
+      spaceGrid.update(simDt, camera.x, camera.y, viewW, viewH, gridWells, SoundFX.getBeatPulse());
+    }
 
     // Anti-camping lock-on strike: forces active movement & dodging after 18s if standing still
     if (elapsedTime > 18) {
@@ -5494,6 +5727,7 @@
           SoundFX.perfectDodge();
           Haptics.perfectDodge();
           addShake(0.3);
+          triggerFxChroma(0.45, 0.045);
           spawnShockwave(player.x, player.y, 76, '#ffd166', 0.34, 3.6);
           spawnBurst(player.x, player.y, '#ffd166', 18, 60, 200, 2, 4.2, 0.36);
           spawnFloatText(player.x, player.y - 28, getActiveLang() === 'en' ? 'PERFECT DODGE! +25% ULT' : '¡ROCE PERFECTO! +25% ULT', '#ffd166', true);
@@ -6208,6 +6442,10 @@
     // Player Projectiles (enemies + boss destructible shield segments + destructible asteroids + pierce support)
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const pr = projectiles[i];
+      if (pr.trail) {
+        pr.trail.unshift(pr.x, pr.y);
+        if (pr.trail.length > 10) pr.trail.length = 10;
+      }
       pr.x += pr.vx * simDt;
       pr.y += pr.vy * simDt;
       pr.life -= simDt;
@@ -6256,11 +6494,21 @@
               node.flash = 0.1;
               damageLog.main = (damageLog.main || 0) + pr.damage;
               SoundFX.hit();
+              if (e.shieldRipples && e.shieldRipples.length < 6) {
+                e.shieldRipples.push({
+                  angle: na,
+                  life: 0.42,
+                  maxLife: 0.42,
+                  color: '#7ef0ff'
+                });
+              }
               spawnBurst(nx, ny, '#7ef0ff', 5, 45, 130, 1.5, 2.8, 0.2);
               if (node.hp <= 0) {
                 SoundFX.explosion();
                 Haptics.crit();
                 addShake(0.32);
+                triggerFxChroma(0.45, 0.045);
+                if (fracturePool) fracturePool.spawn(nx, ny, 14, '#7ef0ff', 6, na, true);
                 grantUltimateEnergy(30);
                 spawnShockwave(nx, ny, 48, '#ffd166', 0.28, 3.0);
                 spawnBurst(nx, ny, '#ffd166', 14, 55, 175, 2, 3.8, 0.34);
@@ -6307,6 +6555,12 @@
         e.shieldAngle = (e.shieldAngle || 0) + simDt * (e.bossPhase === 2 ? 1.45 : 0.92);
         for (let sn = 0; sn < e.shieldNodes.length; sn++) {
           if (e.shieldNodes[sn].flash > 0) e.shieldNodes[sn].flash -= dt;
+        }
+        if (e.shieldRipples && e.shieldRipples.length > 0) {
+          for (let sr = e.shieldRipples.length - 1; sr >= 0; sr--) {
+            e.shieldRipples[sr].life -= dt;
+            if (e.shieldRipples[sr].life <= 0) e.shieldRipples.splice(sr, 1);
+          }
         }
       }
 
@@ -6913,30 +7167,40 @@
 
   function renderGrid(camX, camY) {
     const biome = getActiveBiome();
-    // Sector-specific deep cosmic backdrop
-    ctx.fillStyle = biome.bg;
-    ctx.fillRect(0, 0, viewW, viewH);
+    const gpuOn = Boolean(fxCompositor && fxCompositor.isActive());
+    const beatPulse = SoundFX.getBeatPulse();
 
-    // Soft feathered volumetric sector nebula clouds (radial gradients fading smoothly to 0)
-    const neb1X = (((-camX * 0.08 + 90) % (viewW + 300)) + (viewW + 300)) % (viewW + 300) - 150;
-    const neb1Y = (((-camY * 0.08 + 160) % (viewH + 300)) + (viewH + 300)) % (viewH + 300) - 150;
-    const nGrad1 = ctx.createRadialGradient(neb1X, neb1Y, 12, neb1X, neb1Y, 210);
-    nGrad1.addColorStop(0, biome.nebA);
-    nGrad1.addColorStop(0.55, biome.nebA.replace(/[\d.]+\)$/, '0.045)'));
-    nGrad1.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = nGrad1;
-    ctx.fillRect(neb1X - 210, neb1Y - 210, 420, 420);
+    if (gpuOn) {
+      // Transparent backing so the WebGPU / WebGL2 procedural nebula shines cleanly behind the arena
+      ctx.clearRect(0, 0, viewW, viewH);
+    } else {
+      // Sector-specific deep cosmic backdrop (Canvas 2D fallback)
+      ctx.fillStyle = biome.bg;
+      ctx.fillRect(0, 0, viewW, viewH);
 
-    const neb2X = (((-camX * 0.055 + 310) % (viewW + 320)) + (viewW + 320)) % (viewW + 320) - 160;
-    const neb2Y = (((-camY * 0.055 + 540) % (viewH + 320)) + (viewH + 320)) % (viewH + 320) - 160;
-    const nGrad2 = ctx.createRadialGradient(neb2X, neb2Y, 10, neb2X, neb2Y, 220);
-    nGrad2.addColorStop(0, biome.nebB);
-    nGrad2.addColorStop(0.55, biome.nebB.replace(/[\d.]+\)$/, '0.04)'));
-    nGrad2.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = nGrad2;
-    ctx.fillRect(neb2X - 220, neb2Y - 220, 440, 440);
+      const neb1X = (((-camX * 0.08 + 90) % (viewW + 300)) + (viewW + 300)) % (viewW + 300) - 150;
+      const neb1Y = (((-camY * 0.08 + 160) % (viewH + 300)) + (viewH + 300)) % (viewH + 300) - 150;
+      const nGrad1 = ctx.createRadialGradient(neb1X, neb1Y, 12, neb1X, neb1Y, 210);
+      nGrad1.addColorStop(0, biome.nebA);
+      nGrad1.addColorStop(0.55, biome.nebA.replace(/[\d.]+\)$/, '0.045)'));
+      nGrad1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = nGrad1;
+      ctx.fillRect(neb1X - 210, neb1Y - 210, 420, 420);
 
-    // Multi-layer parallax twinkling starfield (distant + mid + subtle foreground cosmic dust)
+      const neb2X = (((-camX * 0.055 + 310) % (viewW + 320)) + (viewW + 320)) % (viewW + 320) - 160;
+      const neb2Y = (((-camY * 0.055 + 540) % (viewH + 320)) + (viewH + 320)) % (viewH + 320) - 160;
+      const nGrad2 = ctx.createRadialGradient(neb2X, neb2Y, 10, neb2X, neb2Y, 220);
+      nGrad2.addColorStop(0, biome.nebB);
+      nGrad2.addColorStop(0.55, biome.nebB.replace(/[\d.]+\)$/, '0.04)'));
+      nGrad2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = nGrad2;
+      ctx.fillRect(neb2X - 220, neb2Y - 220, 440, 440);
+    }
+
+    // Multi-layer parallax twinkling starfield + warp-speed star streaks on Dash/Overdrive
+    const isWarp = gameState === 'playing' && (dashState.activeTimer > 0 || comboState.overdriveTimer > 0);
+    const warpX = isWarp ? -player.vx * 0.028 : 0;
+    const warpY = isWarp ? -player.vy * 0.028 : 0;
     for (let i = 0; i < STAR_COUNT; i++) {
       const st = starfield[i];
       const layer = i % 9 === 0 ? 0.58 : st.layer;
@@ -6944,20 +7208,33 @@
       const sy = (((st.y - camY * layer) % viewH) + viewH) % viewH;
       const tw = 0.36 + 0.5 * Math.sin(elapsedTime * 1.9 + st.twinkle);
       ctx.globalAlpha = layer > 0.5 ? tw * 0.52 : tw;
-      ctx.fillStyle = st.color;
-      ctx.beginPath();
-      ctx.arc(sx, sy, st.size, 0, Math.PI * 2);
-      ctx.fill();
-      if (i % 13 === 0 && tw > 0.65) {
-        // Tiny star cross-sparkle on brightest stars
-        ctx.globalAlpha = (tw - 0.55) * 0.55;
-        ctx.fillRect(sx - st.size * 2.2, sy - 0.4, st.size * 4.4, 0.8);
-        ctx.fillRect(sx - 0.4, sy - st.size * 2.2, 0.8, st.size * 4.4);
+      if (isWarp && layer > 0.25 && (Math.abs(warpX) + Math.abs(warpY) > 1.5)) {
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = Math.max(0.8, st.size * 0.72);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + warpX * layer * 1.6, sy + warpY * layer * 1.6);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = st.color;
+        ctx.beginPath();
+        ctx.arc(sx, sy, st.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (i % 13 === 0 && tw > 0.65) {
+          ctx.globalAlpha = (tw - 0.55) * 0.55;
+          ctx.fillRect(sx - st.size * 2.2, sy - 0.4, st.size * 4.4, 0.8);
+          ctx.fillRect(sx - 0.4, sy - st.size * 2.2, 0.8, st.size * 4.4);
+        }
       }
     }
     ctx.globalAlpha = 1;
 
-    // Whisper-subtle cosmic coordinate grid tinted by Sector biome
+    if (spaceGrid) {
+      spaceGrid.render(ctx, camX, camY, viewW, viewH, biome, beatPulse);
+      return;
+    }
+
+    // Fallback static tactical coordinate grid
     const spacing = 64;
     const offsetX = ((-camX % spacing) + spacing) % spacing;
     const offsetY = ((-camY % spacing) + spacing) % spacing;
@@ -6977,7 +7254,6 @@
     }
     ctx.stroke();
 
-    // Subtle tactical sector crosshairs at major intersections
     const major = spacing * 2;
     const mOffX = ((-camX % major) + major) % major;
     const mOffY = ((-camY % major) + major) % major;
@@ -7849,9 +8125,37 @@
     }
     ctx.restore();
 
-    // Orbiting Destructible Hexagonal Shield Segments around 3D Boss
+    // Orbiting Destructible Hexagonal Shield Dome & Localized Impact Ripples around 3D Boss
     if (e.type === 'boss' && e.shieldNodes && !e.dead && s === 1) {
       const orbitR = e.radius + 17;
+      let aliveNodes = 0;
+      for (let sn = 0; sn < e.shieldNodes.length; sn++) {
+        if (e.shieldNodes[sn].hp > 0) aliveNodes++;
+      }
+      if (aliveNodes > 0) {
+        ctx.save();
+        ctx.strokeStyle = e.bossPhase === 2 ? 'rgba(255, 209, 102, 0.30)' : 'rgba(126, 240, 255, 0.28)';
+        ctx.fillStyle = e.bossPhase === 2 ? 'rgba(255, 209, 102, 0.05)' : 'rgba(56, 224, 255, 0.06)';
+        ctx.lineWidth = 1.4;
+        drawPolygon(e.x, e.y, orbitR - 2, 6, e.shieldAngle || 0);
+        ctx.fill();
+        ctx.stroke();
+        if (e.shieldRipples && e.shieldRipples.length > 0) {
+          for (let sr = 0; sr < e.shieldRipples.length; sr++) {
+            const rpl = e.shieldRipples[sr];
+            const rpPct = 1 - Math.max(0, rpl.life / rpl.maxLife);
+            const ra = Math.max(0, rpl.life / rpl.maxLife);
+            const hitX = e.x + Math.cos(rpl.angle) * (orbitR - 3);
+            const hitY = e.y + Math.sin(rpl.angle) * (orbitR - 3);
+            ctx.globalAlpha = ra * 0.85;
+            ctx.strokeStyle = rpl.color || '#7ef0ff';
+            ctx.lineWidth = 1.8 * ra;
+            drawPolygon(hitX, hitY, 5 + rpPct * 17, 6, rpl.angle + rpPct);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
       for (let sn = 0; sn < e.shieldNodes.length; sn++) {
         const node = e.shieldNodes[sn];
         if (node.hp <= 0) continue;
@@ -7986,16 +8290,53 @@
     ctx.arc(0, 0, isOverdrive ? 38 : (auraP ? 32 : 26), 0, Math.PI * 2);
     ctx.fill();
 
-    // Cryo-Aegis translucent frost hexagonal barrier when ready
+    // Cryo-Aegis translucent frost hexagonal barrier with crystalline lattice
     if (gameState === 'playing' && stats.evoCryoAegis && cryoAegis.ready) {
       ctx.save();
       ctx.rotate(elapsedTime * 0.7);
-      ctx.fillStyle = 'rgba(126, 240, 255, 0.10)';
-      ctx.strokeStyle = 'rgba(155, 245, 255, 0.78)';
+      ctx.fillStyle = 'rgba(126, 240, 255, 0.11)';
+      ctx.strokeStyle = 'rgba(155, 245, 255, 0.82)';
       ctx.lineWidth = 2.0;
       drawPolygon(0, 0, 27, 6, 0);
       ctx.fill();
       ctx.stroke();
+      ctx.globalAlpha = 0.36;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      for (let fc = 0; fc < 3; fc++) {
+        const fa = (fc / 3) * Math.PI;
+        ctx.moveTo(Math.cos(fa) * -26, Math.sin(fa) * -26);
+        ctx.lineTo(Math.cos(fa) * 26, Math.sin(fa) * 26);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Diegetic Tactical Ship Arcs (Dash recharge on bottom-left, active planet zone on bottom-right)
+    if (gameState === 'playing') {
+      const totalDashCd = Math.max(0.4, (stats.dashCooldown || 2.35) * (stats.dashCooldownMult || 1));
+      const dashPct = dashState.cooldown <= 0 ? 1 : Math.max(0, 1 - dashState.cooldown / totalDashCd);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(148, 175, 215, 0.22)';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 21.5, Math.PI * 0.62, Math.PI * 0.96);
+      ctx.stroke();
+      ctx.strokeStyle = dashPct >= 0.99 ? '#22e8ff' : '#60a5fa';
+      ctx.globalAlpha = dashPct >= 0.99 ? 0.9 : 0.72;
+      ctx.beginPath();
+      ctx.arc(0, 0, 21.5, Math.PI * 0.96 - Math.PI * 0.34 * dashPct, Math.PI * 0.96);
+      ctx.stroke();
+
+      if (auraP) {
+        ctx.globalAlpha = 0.78;
+        ctx.strokeStyle = auraP.accent || '#ff9e2c';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 21.5, Math.PI * 0.04, Math.PI * 0.38);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -8043,7 +8384,7 @@
       0,
       16.6,
       0,
-      Math.PI / 2 - 0.18,
+      Math.PI / 2 - (isDashing ? 0.32 : 0.18),
       player.bankRoll || 0,
       ship,
       elapsedTime,
@@ -8526,6 +8867,207 @@
     hangarCtx.restore();
   }
 
+  const fxLightsBuf = [];
+  const fxOccBuf = [];
+  const fxWellsBuf = [];
+  const fxRipplesPayload = [];
+  for (let i = 0; i < 16; i++) fxLightsBuf.push({ sx: 0, sy: 0, radius: 90, intensity: 0, r: 0, g: 0, b: 0 });
+  for (let i = 0; i < 10; i++) fxOccBuf.push({ sx: 0, sy: 0, radius: 28 });
+  for (let i = 0; i < 6; i++) fxWellsBuf.push({ sx: 0, sy: 0, radius: 120, strength: 0.7, isSingularity: false });
+  for (let i = 0; i < 6; i++) fxRipplesPayload.push({ sx: 0, sy: 0, radius: 40, strength: 0.7 });
+  const fxFramePayload = {
+    time: 0,
+    camX: 0,
+    camY: 0,
+    viewW: 390,
+    viewH: 693,
+    beatPulse: 0,
+    combatIntensity: 0,
+    heatIntensity: 0,
+    chromaAmount: 0,
+    overdrive: 0,
+    bgColor: [0.02, 0.03, 0.08],
+    nebColorA: [0.1, 0.45, 0.72],
+    nebColorB: [0.55, 0.14, 0.65],
+    lights: fxLightsBuf,
+    lightCount: 0,
+    occluders: fxOccBuf,
+    occluderCount: 0,
+    wells: fxWellsBuf,
+    wellCount: 0,
+    ripples: fxRipplesPayload,
+    rippleCount: 0
+  };
+
+  function submitGpuFrame(isTitle, camX, camY, zoomVal, titleHeroPlanet) {
+    if (!fxCompositor || !fxCompositor.isActive() || !FX) return;
+    const z = zoomVal || 1;
+    const biome = getActiveBiome();
+    fxFramePayload.time = elapsedTime;
+    fxFramePayload.camX = camX;
+    fxFramePayload.camY = camY;
+    fxFramePayload.viewW = viewW;
+    fxFramePayload.viewH = viewH;
+    fxFramePayload.beatPulse = SoundFX.getBeatPulse();
+    fxFramePayload.combatIntensity = isTitle ? 0.25 : Math.min(1, enemies.length / 45);
+    fxFramePayload.heatIntensity = !isTitle && activePlanetState && activePlanetState.playerDps > 0 ? 1.0 : 0;
+    fxFramePayload.chromaAmount = Math.min(1, fxChroma + (!isTitle && comboState.overdriveTimer > 0 ? 0.16 : 0));
+    fxFramePayload.overdrive = !isTitle && comboState.overdriveTimer > 0 ? 1 : 0;
+    fxFramePayload.bgColor = FX.parseCssColor(biome.bg);
+    fxFramePayload.nebColorA = FX.parseCssColor(biome.nebA);
+    fxFramePayload.nebColorB = FX.parseCssColor(biome.nebB);
+
+    let lc = 0;
+    let oc = 0;
+    let wc = 0;
+    let rc = 0;
+    const addLight = function (sx, sy, radius, intensity, colStr) {
+      if (lc >= 16) return;
+      const rgb = FX.parseCssColor(colStr);
+      const item = fxLightsBuf[lc++];
+      item.sx = sx;
+      item.sy = sy;
+      item.radius = radius;
+      item.intensity = intensity;
+      item.r = rgb[0];
+      item.g = rgb[1];
+      item.b = rgb[2];
+    };
+    const toSx = function (wx) { return viewW * 0.5 + (wx - camX) * z; };
+    const toSy = function (wy) { return viewH * 0.5 + (wy - camY) * z; };
+
+    if (isTitle) {
+      const ship = getEquippedShip();
+      addLight(viewW * 0.5 + titleParallax.x * 0.35, viewH * 0.43 + titleParallax.y * 0.28, 220, 1.15, ship.primaryColor || '#22e8ff');
+      if (titleHeroPlanet) {
+        const occ = fxOccBuf[oc++];
+        occ.sx = titleHeroPlanet.x;
+        occ.sy = titleHeroPlanet.y;
+        occ.radius = titleHeroPlanet.coreRadius * 0.96;
+        const wl = fxWellsBuf[wc++];
+        wl.sx = titleHeroPlanet.x;
+        wl.sy = titleHeroPlanet.y;
+        wl.radius = titleHeroPlanet.coreRadius * 1.9;
+        wl.strength = 0.62;
+        wl.isSingularity = false;
+        addLight(titleHeroPlanet.x - 36, titleHeroPlanet.y - 42, 260, 0.72, titleHeroPlanet.accent || '#9d7dff');
+      }
+      for (let i = 0; i < 4 && i < attractSwarm.length; i++) {
+        const s = attractSwarm[i];
+        const sx = viewW * 0.5 + titleParallax.x * 0.35 + Math.cos(s.angle) * (s.dist + 18);
+        const sy = viewH * 0.43 + titleParallax.y * 0.28 + Math.sin(s.angle) * s.dist * 0.55;
+        addLight(sx, sy, 90, 0.45, s.color);
+      }
+    } else {
+      const ship = getEquippedShip();
+      const isOd = comboState.overdriveTimer > 0;
+      addLight(toSx(player.x), toSy(player.y), isOd ? 235 : 175, isOd ? 1.35 : 0.95, isOd || dashState.activeTimer > 0 ? '#ffd166' : (ship.primaryColor || '#22e8ff'));
+
+      if (activeSolarBeam.active) {
+        for (let sb = 1; sb <= 3; sb++) {
+          const d = (sb / 3.2) * activeSolarBeam.length;
+          addLight(
+            toSx(player.x + Math.cos(activeSolarBeam.angle) * d),
+            toSy(player.y + Math.sin(activeSolarBeam.angle) * d),
+            210,
+            1.15,
+            '#ff9e2c'
+          );
+        }
+      }
+
+      for (let hi = 0; hi < hyperBeams.length && hi < 2; hi++) {
+        const hb = hyperBeams[hi];
+        const mid = hb.length * 0.5;
+        addLight(toSx(hb.x + Math.cos(hb.angle) * mid), toSy(hb.y + Math.sin(hb.angle) * mid), 195, 0.9, '#ffd166');
+      }
+
+      for (let bi = 0; bi < enemies.length; bi++) {
+        const e = enemies[bi];
+        if (e.dead || e.type !== 'boss') continue;
+        addLight(toSx(e.x), toSy(e.y), 215, e.bossPhase === 2 ? 1.25 : 0.9, e.bossPhase === 2 ? '#ffd166' : (e.color || '#ff2957'));
+        break;
+      }
+
+      for (let si = 0; si < singularities.length && si < 2; si++) {
+        const sv = singularities[si];
+        const sx = toSx(sv.x);
+        const sy = toSy(sv.y);
+        addLight(sx, sy, 165, 1.05, '#c06cff');
+        if (wc < 6) {
+          const wl = fxWellsBuf[wc++];
+          wl.sx = sx;
+          wl.sy = sy;
+          wl.radius = (sv.radius || 76) * 1.45 * z;
+          wl.strength = 0.95;
+          wl.isSingularity = true;
+        }
+      }
+
+      for (let pi = 0; pi < visiblePlanets.length; pi++) {
+        const pl = visiblePlanets[pi];
+        const px = toSx(pl.x);
+        const py = toSy(pl.y);
+        if (Math.abs(px - viewW * 0.5) > viewW * 0.95 || Math.abs(py - viewH * 0.5) > viewH * 0.95) continue;
+        if (oc < 10) {
+          const occ = fxOccBuf[oc++];
+          occ.sx = px;
+          occ.sy = py;
+          occ.radius = pl.coreRadius * 0.95 * z;
+        }
+        if (wc < 6 && (pl.type === 'gravity' || (planetOverloads[pl.id] && planetOverloads[pl.id].timer > 0))) {
+          const wl = fxWellsBuf[wc++];
+          wl.sx = px;
+          wl.sy = py;
+          wl.radius = (pl.auraRadius || 125) * 1.15 * z;
+          wl.strength = pl.type === 'gravity' ? 0.85 : 0.55;
+          wl.isSingularity = false;
+        }
+        if (pl.type === 'thermal' || pl.type === 'ion' || (planetOverloads[pl.id] && planetOverloads[pl.id].timer > 0)) {
+          addLight(px, py, (pl.auraRadius || 120) * 1.35 * z, 0.78, pl.accent || '#ff7b29');
+        }
+      }
+
+      for (let ai = 0; ai < asteroids.length && oc < 10; ai++) {
+        const ast = asteroids[ai];
+        const ax = toSx(ast.x);
+        const ay = toSy(ast.y);
+        if (ax < -40 || ax > viewW + 40 || ay < -40 || ay > viewH + 40) continue;
+        const occ = fxOccBuf[oc++];
+        occ.sx = ax;
+        occ.sy = ay;
+        occ.radius = ast.radius * 0.88 * z;
+      }
+
+      for (let ri = 0; ri < MAX_RINGS && lc < 16; ri++) {
+        const sw = shockwaves[ri];
+        if (!sw.active) continue;
+        const a = Math.max(0, sw.life / sw.maxLife);
+        addLight(toSx(sw.x), toSy(sw.y), Math.max(90, sw.r * 1.5), a * 1.05, sw.color);
+      }
+
+      for (let prIdx = 0; prIdx < projectiles.length && lc < 16; prIdx++) {
+        const pr = projectiles[prIdx];
+        addLight(toSx(pr.x), toSy(pr.y), 75, 0.42, pr.color || '#22e8ff');
+      }
+
+      for (let rpl = 0; rpl < fxRipples.length && rc < 6; rpl++) {
+        const rp = fxRipples[rpl];
+        const item = fxRipplesPayload[rc++];
+        item.sx = toSx(rp.x);
+        item.sy = toSy(rp.y);
+        item.radius = rp.r * z;
+        item.strength = Math.max(0, (rp.life / rp.maxLife) * rp.strength);
+      }
+    }
+
+    fxFramePayload.lightCount = lc;
+    fxFramePayload.occluderCount = oc;
+    fxFramePayload.wellCount = wc;
+    fxFramePayload.rippleCount = rc;
+    fxCompositor.renderFrame(fxFramePayload);
+  }
+
   function renderTitleBackdrop() {
     const driftX = elapsedTime * 14 + titleParallax.x;
     const driftY = -elapsedTime * 20 + titleParallax.y;
@@ -8536,8 +9078,7 @@
       ? (activeSector.dominantPlanet === 'mixed' ? 'gravity' : activeSector.dominantPlanet)
       : (activeMode === 'daily' ? dailyChallengeInfo.dominantPlanet : 'gravity');
     const heroMeta = (Logic.PLANET_ARCHETYPES && Logic.PLANET_ARCHETYPES[heroType]) || Logic.PLANET_ARCHETYPES.gravity;
-
-    renderPlanet({
+    const titleHeroPlanet = {
       id: 'title_orbit_hero_' + heroType,
       type: heroType,
       accent: heroMeta.accent,
@@ -8551,7 +9092,8 @@
       auraRadius: 84,
       tilt: -0.26 + Math.sin(elapsedTime * 0.18) * 0.04,
       phase: elapsedTime * 0.25
-    }, false);
+    };
+    renderPlanet(titleHeroPlanet, false);
 
     const cx = viewW * 0.5 + titleParallax.x * 0.35;
     const cy = viewH * 0.43 + titleParallax.y * 0.28;
@@ -8591,6 +9133,7 @@
     const bob = Math.sin(elapsedTime * 2.1) * 5.5;
     const bankRoll = Math.sin(elapsedTime * 1.15) * 0.18;
     render3DShip(ctx, cx, cy + bob, 44, orbit3D.yaw, orbit3D.pitch, bankRoll, equippedShip, elapsedTime);
+    submitGpuFrame(true, driftX, driftY, 1, titleHeroPlanet);
   }
 
   function renderWorld() {
@@ -8605,12 +9148,15 @@
 
     const camX = camera.x + camera.shakeX;
     const camY = camera.y + camera.shakeY;
+    const camZoom = camera.zoom || 1;
 
     renderGrid(camX, camY);
 
-    // World space transform
+    // World space transform with tactical micro-zoom
     ctx.save();
-    ctx.translate(viewW * 0.5 - camX, viewH * 0.5 - camY);
+    ctx.translate(viewW * 0.5, viewH * 0.5);
+    if (camZoom !== 1) ctx.scale(camZoom, camZoom);
+    ctx.translate(-camX, -camY);
 
     // 0. Procedural Planetary Bodies & Atmospheric Consequence Zones (viewport-culled)
     const cullHalfW = viewW * 0.55;
@@ -9242,7 +9788,7 @@
       }
     }
 
-    // 5. KO Dissolve Ghosts
+    // 5. KO Dissolve Ghosts + Geometric Hull Fracture Shards
     for (let i = 0; i < koFragments.length; i++) {
       const k = koFragments[i];
       const a = Math.max(0, k.life / k.maxLife);
@@ -9250,6 +9796,9 @@
       ctx.globalAlpha = a * 0.7;
       renderEnemyShape(k, 1 + (1 - a) * 0.55);
       ctx.restore();
+    }
+    if (fracturePool) {
+      fracturePool.render(ctx);
     }
 
     // 6. Active Enemies
@@ -9356,10 +9905,32 @@
       ctx.stroke();
     }
 
-    // 8. Player Plasma Projectiles (dual-layer modern bloom)
+    // 8. Player Plasma Projectiles (tapered plasma ribbons + dual-layer HDR cores)
     for (let i = 0; i < projectiles.length; i++) {
       const pr = projectiles[i];
       const pCol = pr.color || '#22e8ff';
+      if (pr.trail && pr.trail.length >= 2) {
+        const ptsCount = pr.trail.length >> 1;
+        ctx.save();
+        ctx.lineCap = 'round';
+        let prevX = pr.x;
+        let prevY = pr.y;
+        for (let tIdx = 0; tIdx < ptsCount; tIdx++) {
+          const tx = pr.trail[tIdx * 2];
+          const ty = pr.trail[tIdx * 2 + 1];
+          const tAlpha = (1 - tIdx / ptsCount) * 0.42;
+          ctx.globalAlpha = tAlpha;
+          ctx.strokeStyle = pCol;
+          ctx.lineWidth = Math.max(1.2, (1 - tIdx / ptsCount) * 5.2);
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          prevX = tx;
+          prevY = ty;
+        }
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(pr.angle);
@@ -9435,8 +10006,8 @@
     // 11b. Off-Screen Directional Arrows (Supply Beacon, Boss, Overloaded/Gravity Planet)
     if (gameState === 'playing') {
       const drawEdgeArrow = function (worldX, worldY, color, label) {
-        const sx = worldX - camera.x + viewW * 0.5;
-        const sy = worldY - camera.y + viewH * 0.5;
+        const sx = (worldX - camX) * camZoom + viewW * 0.5;
+        const sy = (worldY - camY) * camZoom + viewH * 0.5;
         const padX = 22;
         const padTop = 94;
         const padBot = 132;
@@ -9585,6 +10156,7 @@
     }
 
     ctx.restore();
+    submitGpuFrame(false, camX, camY, camZoom, null);
   }
 
   /* =====================================================================
@@ -9694,7 +10266,11 @@
         evolutions: Object.keys(ownedEvolutions),
         activeEvent: activeWaveEvent ? activeWaveEvent.id : null,
         music: SoundFX.getMusicInfo(),
-        muted: SoundFX.isMuted()
+        muted: SoundFX.isMuted(),
+        fxBackend: fxCompositor ? fxCompositor.getStatus().backend : 'canvas2d',
+        fxQuality: fxCompositor ? fxCompositor.getStatus().quality : 'classic',
+        fxEffectiveTier: fxCompositor ? fxCompositor.getStatus().effectiveTier : 'classic',
+        fxP3: fxCompositor ? fxCompositor.getStatus().p3 : false
       };
     };
   }

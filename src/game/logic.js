@@ -2295,6 +2295,7 @@
       oneHandAssist: cldNewer ? cldMeta.oneHandAssist : locMeta.oneHandAssist,
       musicVolume: cldNewer ? cldMeta.musicVolume : locMeta.musicVolume,
       sfxVolume: cldNewer ? cldMeta.sfxVolume : locMeta.sfxVolume,
+      gfxQuality: cldNewer ? cldMeta.gfxQuality : locMeta.gfxQuality,
       careerStats: {
         totalSlingshots: Math.max(locMeta.careerStats.totalSlingshots, cldMeta.careerStats.totalSlingshots),
         totalOverloads: Math.max(locMeta.careerStats.totalOverloads, cldMeta.careerStats.totalOverloads),
@@ -3151,6 +3152,13 @@
     return out;
   }
 
+  function normalizeGfxQuality(val) {
+    if (val === 'ultra' || val === 'high' || val === 'classic' || val === 'auto') {
+      return val;
+    }
+    return 'auto';
+  }
+
   function createDefaultMetaState() {
     return {
       credits: 0,
@@ -3162,6 +3170,7 @@
       oneHandAssist: false,
       musicVolume: 0.75,
       sfxVolume: 0.85,
+      gfxQuality: 'auto',
       careerStats: { totalSlingshots: 0, totalOverloads: 0, totalDodges: 0, bestCombo: 0 },
       upgrades: { armor: 0, magnet: 0, reroll: 0 },
       unlockedSectorIndex: 1,
@@ -3207,6 +3216,7 @@
         oneHandAssist: Boolean(p.oneHandAssist),
         musicVolume: clampVolume(p.musicVolume, 0.75),
         sfxVolume: clampVolume(p.sfxVolume, 0.85),
+        gfxQuality: normalizeGfxQuality(p.gfxQuality),
         careerStats: {
           totalSlingshots: Math.max(0, Math.floor(Number(cs.totalSlingshots) || 0)),
           totalOverloads: Math.max(0, Math.floor(Number(cs.totalOverloads) || 0)),
@@ -3466,6 +3476,7 @@
     buildDailyLeaderboard: buildDailyLeaderboard,
     pickWaveEvent: pickWaveEvent,
     normalizeLanguage: normalizeLanguage,
+    normalizeGfxQuality: normalizeGfxQuality,
     ensureActiveMissions: ensureActiveMissions,
     applyRunToMissions: applyRunToMissions,
     createInitialComboState: createInitialComboState,
