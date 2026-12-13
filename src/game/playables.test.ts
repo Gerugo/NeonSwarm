@@ -159,6 +159,11 @@ test('src/game/engine.js contains fixes for 1-Hand Assist, Escape modal, Cloud g
   assert.ok(engineSrc.includes('NeonSwarmFX'), 'Engine must integrate NeonSwarmFX compositor, space grid, and fracture pool');
   assert.ok(engineSrc.includes('shieldRipples'), 'Engine must render localized Boss hexagonal shield ripples');
   assert.ok(engineSrc.includes('gfxQuality'), 'Engine must expose persisted graphics quality setting');
+  assert.ok(engineSrc.includes('createConvolver'), 'Engine SoundFX must support synthesized procedural space reverb');
+  assert.ok(engineSrc.includes('updateAmbience'), 'Engine SoundFX must drive continuous multi-layer space ambience');
+  assert.ok(engineSrc.includes('shieldHit'), 'Engine SoundFX must synthesize shield impact audio');
+  assert.ok(engineSrc.includes('shieldBreak'), 'Engine SoundFX must synthesize shield shatter audio');
+  assert.ok(engineSrc.includes('worldToPan'), 'Engine must pan spatial audio cleanly to stereo field');
 
   const cssSrc = fs.readFileSync(path.join(rootDir, 'src/game/styles.css'), 'utf8');
   assert.ok(cssSrc.includes('@starting-style'), 'CSS must use @starting-style modal entry transitions');
@@ -406,7 +411,10 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
 
   const audioHooks: {onAudio: ((enabled: boolean) => void) | null} = {onAudio: null};
   let rafId = 1;
+  const rafQueue = new Map<number, (ts: number) => void>();
   let nowMs = 1000;
+  let oscCount = 0;
+  let bufSrcCount = 0;
 
   class MockAudioContext {
     sampleRate = 44100;
@@ -426,10 +434,12 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
       return {getChannelData: () => new Float32Array(100)};
     }
     createBufferSource() {
-      return {buffer: null, connect: () => {}, start: () => {}, stop: () => {}};
+      bufSrcCount++;
+      return {buffer: null, loop: false, connect: () => {}, start: () => {}, stop: () => {}};
     }
     createOscillator() {
-      return {type: 'sine', frequency: {setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, connect: () => {}, start: () => {}, stop: () => {}};
+      oscCount++;
+      return {type: 'sine', frequency: {value: 0, setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, detune: {value: 0}, connect: () => {}, start: () => {}, stop: () => {}};
     }
     resume() {
       this.state = 'running';
@@ -492,8 +502,12 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
         getLanguage: () => Promise.resolve('es'),
       },
     },
-    requestAnimationFrame: () => rafId++,
-    cancelAnimationFrame: () => {},
+    requestAnimationFrame: (cb: (ts: number) => void) => {
+      const id = rafId++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => rafQueue.delete(id),
     setTimeout: () => 1,
     clearTimeout: () => {},
     setInterval: () => 1,
@@ -546,6 +560,18 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
 
   btnMuteTitle._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnMuteTitle});
   assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'false', 'Title mute button must unmute cleanly');
+
+  const btnPlay = getEl('btn-play') as {_trigger: (ev: string, e?: unknown) => void};
+  btnPlay._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnPlay});
+  for (let frame = 0; frame < 3; frame++) {
+    nowMs += 100;
+    const entry = [...rafQueue.entries()][0];
+    if (!entry) break;
+    rafQueue.delete(entry[0]);
+    entry[1](nowMs);
+  }
+  assert.ok(oscCount > 0, 'Ambient drone oscillators must initialize cleanly in MockAudioContext');
+  assert.ok(bufSrcCount > 0, 'Ambient noise/FX buffer sources must initialize cleanly in MockAudioContext');
 });
 
 test('YouTube Playables Test Suite iframe on external host is recognized as YT environment', () => {
@@ -644,4 +670,166 @@ test('YouTube Playables Test Suite iframe on external host is recognized as YT e
   const firstCb = [...rafQueue.values()][0];
   firstCb(1016);
   assert.equal(events[0], 'firstFrameReady');
+});
+
+test('Full Web Audio reverb, stereo delay, and continuous ambience beds run cleanly', () => {
+  const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const fxCode = fs.readFileSync(path.join(rootDir, 'src/game/fx.js'), 'utf8');
+  const engineCode = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
+
+  const elementMap = new Map<string, Record<string, unknown>>();
+  const getEl = (id: string) => {
+    if (!elementMap.has(id)) elementMap.set(id, createMockElement(id.includes('canvas') ? 'canvas' : 'div'));
+    return elementMap.get(id)!;
+  };
+  const bodyEl = createMockElement('body');
+  const rafQueue = new Map<number, (ts: number) => void>();
+  let nextRaf = 1;
+  let nowMs = 1000;
+
+  let convolverCount = 0;
+  let delayCount = 0;
+  let pannerCount = 0;
+  let oscCount = 0;
+  let bufSrcCount = 0;
+
+  const makeParam = () => ({
+    value: 0,
+    setValueAtTime: () => {},
+    setTargetAtTime: () => {},
+    linearRampToValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {},
+  });
+
+  class FullMockAudioContext {
+    sampleRate = 44100;
+    currentTime = 0;
+    state = 'running';
+    destination = {};
+    createDynamicsCompressor() {
+      return {threshold: makeParam(), knee: makeParam(), ratio: makeParam(), attack: makeParam(), release: makeParam(), connect: () => {}};
+    }
+    createGain() {
+      return {gain: makeParam(), connect: () => {}};
+    }
+    createBiquadFilter() {
+      return {type: 'lowpass', frequency: makeParam(), Q: makeParam(), connect: () => {}};
+    }
+    createConvolver() {
+      convolverCount++;
+      return {buffer: null, normalize: true, connect: () => {}};
+    }
+    createDelay() {
+      delayCount++;
+      return {delayTime: makeParam(), connect: () => {}};
+    }
+    createStereoPanner() {
+      pannerCount++;
+      return {pan: makeParam(), connect: () => {}};
+    }
+    createBuffer(channels: number, length: number) {
+      return {
+        getChannelData: () => new Float32Array(Math.min(length || 100, 132300)),
+      };
+    }
+    createBufferSource() {
+      bufSrcCount++;
+      return {buffer: null, loop: false, connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    createOscillator() {
+      oscCount++;
+      return {type: 'sine', frequency: makeParam(), detune: makeParam(), connect: () => {}, start: () => {}, stop: () => {}};
+    }
+    resume() {
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    suspend() {
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+  }
+
+  const sandbox: Record<string, unknown> = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Float32Array,
+    Uint8Array,
+    Uint16Array,
+    Promise,
+    TextEncoder,
+    URLSearchParams,
+    Error,
+    navigator: {language: 'en-US'},
+    performance: {now: () => nowMs},
+    localStorage: {getItem: () => null, setItem: () => {}},
+    AudioContext: FullMockAudioContext,
+    document: {
+      hidden: false,
+      referrer: 'https://gerugo.itch.io/neon-swarm-survivor',
+      documentElement: {lang: 'en'},
+      body: bodyEl,
+      activeElement: null,
+      getElementById: (id: string) => getEl(id),
+      querySelector: () => createMockElement('div'),
+      querySelectorAll: () => [],
+      createElement: (tag: string) => createMockElement(tag),
+      addEventListener: () => {},
+    },
+    requestAnimationFrame: (cb: (ts: number) => void) => {
+      const id = nextRaf++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => rafQueue.delete(id),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    matchMedia: () => ({matches: false}),
+    location: {
+      hostname: 'html-classic.itch.zone',
+      search: '',
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(logicCode, sandbox);
+  vm.runInNewContext(fxCode, sandbox);
+  vm.runInNewContext(engineCode, sandbox);
+
+  const btnMuteTitle = getEl('btn-mute-title') as {getAttribute: (k: string) => string; _trigger: (ev: string, e: unknown) => void};
+  btnMuteTitle._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnMuteTitle});
+  assert.equal(btnMuteTitle.getAttribute('aria-pressed'), 'false');
+
+  const btnPlay = getEl('btn-play') as {_trigger: (ev: string, e?: unknown) => void};
+  btnPlay._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnPlay});
+
+  for (let step = 0; step < 5; step++) {
+    nowMs += 110;
+    const entry = [...rafQueue.entries()][0];
+    if (!entry) break;
+    rafQueue.delete(entry[0]);
+    entry[1](nowMs);
+  }
+
+  const btnPause = getEl('btn-pause') as {_trigger: (ev: string, e?: unknown) => void};
+  btnPause._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnPause});
+
+  assert.equal(convolverCount, 1, 'SoundFX must build exactly one shared procedural space reverb convolver');
+  assert.ok(delayCount >= 2, 'SoundFX must build stereo ping-pong delay network');
+  assert.ok(pannerCount >= 2, 'SoundFX must build stereo panners for delay/spatial routing');
+  assert.ok(oscCount >= 4, 'Continuous ambience + SFX must drive harmonic drone and thruster oscillators');
+  assert.ok(bufSrcCount >= 3, 'Continuous ambience + combat SFX must drive cosmic wind and noise layers');
 });
