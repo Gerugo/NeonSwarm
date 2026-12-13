@@ -16,6 +16,7 @@
 <body data-state="title">
   <main id="game-shell" aria-label="Neon Swarm Survivor">
     <canvas id="game-canvas" data-testid="game-canvas" aria-label="Campo de juego Neon Swarm Survivor"></canvas>
+    <div id="game-fx-layer" aria-hidden="true"></div>
     <section id="hud" class="overlay-layer hidden" aria-label="Indicadores de partida">
       <div>
         <div class="xp-track" role="progressbar" aria-label="Progreso de experiencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="xp-progressbar">
@@ -423,6 +424,13 @@
             </div>
             <button type="button" id="btn-toggle-onehand" class="toggle-btn" data-testid="btn-toggle-onehand" aria-pressed="false">NO</button>
           </div>
+          <div class="meta-row">
+            <div class="meta-row-info">
+              <div class="meta-row-title" id="opt-gfx-title">Gráficos HDR GPU</div>
+              <div class="meta-row-desc" id="opt-gfx-desc">Bloom HDR, sombras planetarias y nebulosa WebGPU / WebGL2</div>
+            </div>
+            <button type="button" id="btn-toggle-gfx" class="toggle-btn" data-testid="btn-toggle-gfx">AUTO</button>
+          </div>
         </div>
       </div>
     </section>
@@ -521,6 +529,7 @@
           <button type="button" id="btn-resume" class="primary-btn">Reanudar</button>
           <button type="button" id="btn-onehand-pause" class="secondary-btn">Asistencia 1 Mano: NO</button>
           <button type="button" id="btn-haptics-pause" class="secondary-btn">Vibración háptica: SÍ</button>
+          <button type="button" id="btn-gfx-pause" class="secondary-btn" data-testid="btn-gfx-pause">Gráficos: AUTO</button>
           <button type="button" id="btn-restart-pause" class="secondary-btn">Reiniciar</button>
           <button type="button" id="btn-home-pause" class="secondary-btn">Volver al inicio</button>
         </div>
@@ -577,6 +586,7 @@
     </section>
   </main>
   <script src="./logic.js"></script>
+  <script src="./fx.js"></script>
   <script src="./engine.js"></script>
 </body>
 </html>
