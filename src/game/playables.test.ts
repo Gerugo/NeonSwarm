@@ -437,6 +437,8 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
     }
   }
 
+  let localStorageRead = false;
+  const bodyEl = createMockElement('body');
   const sandbox: Record<string, unknown> = {
     console,
     Math,
@@ -458,12 +460,19 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
     Error,
     navigator: {language: 'es-ES'},
     performance: {now: () => nowMs},
-    localStorage: {getItem: () => null, setItem: () => {}},
+    localStorage: {
+      getItem: () => {
+        localStorageRead = true;
+        return null;
+      },
+      setItem: () => {},
+    },
     AudioContext: MockAudioContext,
     document: {
       hidden: false,
+      referrer: 'https://gerugo.itch.io/neon-swarm-survivor',
       documentElement: {lang: 'es'},
-      body: createMockElement('body'),
+      body: bodyEl,
       activeElement: null,
       getElementById: (id: string) => getEl(id),
       querySelector: () => createMockElement('div'),
@@ -472,7 +481,7 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
       addEventListener: () => {},
     },
     ytgame: {
-      IN_PLAYABLES_ENV: false,
+      IN_PLAYABLES_ENV: true,
       system: {
         isAudioEnabled: () => false,
         onAudioEnabledChange: (cb: (enabled: boolean) => void) => {
@@ -491,7 +500,12 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
     clearInterval: () => {},
     addEventListener: () => {},
     matchMedia: () => ({matches: false}),
-    location: {hostname: 'gerugo.itch.io', search: ''},
+    parent: {},
+    location: {
+      hostname: 'html-classic.itch.zone',
+      ancestorOrigins: ['https://gerugo.itch.io'],
+      search: '',
+    },
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
@@ -499,6 +513,10 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
   vm.runInNewContext(logicCode, sandbox);
   vm.runInNewContext(fxCode, sandbox);
   vm.runInNewContext(engineCode, sandbox);
+
+  const bodyClassList = bodyEl.classList as {contains: (c: string) => boolean};
+  assert.equal(bodyClassList.contains('yt-env'), false, 'itch.io iframe must not apply yt-env 44px top padding');
+  assert.equal(localStorageRead, true, 'itch.io iframe must retain localStorage persistence');
 
   const btnMuteHud = getEl('btn-mute-hud') as {getAttribute: (k: string) => string; _trigger: (ev: string, e: unknown) => void};
   const btnMuteTitle = getEl('btn-mute-title') as {getAttribute: (k: string) => string; _trigger: (ev: string, e: unknown) => void};
@@ -528,4 +546,102 @@ test('Standalone / itch.io mode defaults to muted yet lets player toggle HUD and
 
   btnMuteTitle._trigger('click', {stopPropagation: () => {}, preventDefault: () => {}, currentTarget: btnMuteTitle});
   assert.equal(btnMuteHud.getAttribute('aria-pressed'), 'false', 'Title mute button must unmute cleanly');
+});
+
+test('YouTube Playables Test Suite iframe on external host is recognized as YT environment', () => {
+  const logicCode = fs.readFileSync(path.join(rootDir, 'src/game/logic.js'), 'utf8');
+  const fxCode = fs.readFileSync(path.join(rootDir, 'src/game/fx.js'), 'utf8');
+  const engineCode = fs.readFileSync(path.join(rootDir, 'src/game/engine.js'), 'utf8');
+
+  const events: string[] = [];
+  const elementMap = new Map<string, Record<string, unknown>>();
+  const getEl = (id: string) => {
+    if (!elementMap.has(id)) elementMap.set(id, createMockElement(id.includes('canvas') ? 'canvas' : 'div'));
+    return elementMap.get(id)!;
+  };
+  const bodyEl = createMockElement('body');
+  const rafQueue = new Map<number, (ts: number) => void>();
+  let nextRaf = 1;
+
+  const sandbox: Record<string, unknown> = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Float32Array,
+    Uint8Array,
+    Uint16Array,
+    Promise,
+    TextEncoder,
+    URLSearchParams,
+    Error,
+    navigator: {language: 'en-US'},
+    performance: {now: () => 1000},
+    localStorage: {getItem: () => null, setItem: () => {}},
+    document: {
+      hidden: false,
+      referrer: 'https://developers.google.com/youtube/gaming/playables/test_suite',
+      documentElement: {lang: 'en'},
+      body: bodyEl,
+      activeElement: null,
+      getElementById: (id: string) => getEl(id),
+      querySelector: () => createMockElement('div'),
+      querySelectorAll: () => [],
+      createElement: (tag: string) => createMockElement(tag),
+      addEventListener: () => {},
+    },
+    ytgame: {
+      IN_PLAYABLES_ENV: true,
+      game: {
+        firstFrameReady: () => events.push('firstFrameReady'),
+        gameReady: () => events.push('gameReady'),
+        loadData: () => Promise.resolve(''),
+        saveData: () => Promise.resolve(),
+      },
+      system: {
+        isAudioEnabled: () => true,
+        onAudioEnabledChange: () => {},
+        onPause: () => {},
+        onResume: () => {},
+        getLanguage: () => Promise.resolve('en'),
+      },
+    },
+    requestAnimationFrame: (cb: (ts: number) => void) => {
+      const id = nextRaf++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => rafQueue.delete(id),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    matchMedia: () => ({matches: false}),
+    parent: {},
+    location: {
+      hostname: 'gerugo.github.io',
+      ancestorOrigins: ['https://developers.google.com'],
+      search: '',
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(logicCode, sandbox);
+  vm.runInNewContext(fxCode, sandbox);
+  vm.runInNewContext(engineCode, sandbox);
+
+  const bodyClassList = bodyEl.classList as {contains: (c: string) => boolean};
+  assert.equal(bodyClassList.contains('yt-env'), true, 'Test Suite parent must activate YouTube Playables mode');
+  const firstCb = [...rafQueue.values()][0];
+  firstCb(1016);
+  assert.equal(events[0], 'firstFrameReady');
 });

@@ -1052,7 +1052,47 @@
    * 6. GAME STATE, YOUTUBE PLAYABLES BRIDGE & BILINGUAL ES/EN I18N
    * =================================================================== */
   const YT_API = typeof window !== 'undefined' ? window.ytgame : null;
-  const IN_YT_PLAYABLES = Boolean(YT_API && YT_API.IN_PLAYABLES_ENV);
+  function detectYouTubePlayablesEnv() {
+    if (!YT_API || !YT_API.IN_PLAYABLES_ENV) return false;
+    let host = '';
+    try {
+      host = (window.location && window.location.hostname) ? String(window.location.hostname) : '';
+    } catch (_e) {}
+    const origins = [];
+    try {
+      if (window.location && window.location.ancestorOrigins && window.location.ancestorOrigins.length) {
+        for (let i = 0; i < window.location.ancestorOrigins.length; i++) {
+          origins.push(String(window.location.ancestorOrigins[i]));
+        }
+      }
+    } catch (_e) {}
+    try {
+      if (typeof document !== 'undefined' && document.referrer) {
+        origins.push(String(document.referrer));
+      }
+    } catch (_e) {}
+
+    if (/(^|\/\/|\.)(itch\.io|itch\.zone)(\/|:|$)/i.test(host)) return false;
+    for (let i = 0; i < origins.length; i++) {
+      if (/(^|\/\/|\.)(itch\.io|itch\.zone)(\/|:|$)/i.test(origins[i])) return false;
+    }
+
+    if (/(^|\.)(youtube\.com|youtu\.be|usercontent\.goog|googleapis\.com|google\.com|ytimg\.com)$/i.test(host)) {
+      return true;
+    }
+    for (let i = 0; i < origins.length; i++) {
+      if (/(^|\/\/|\.)(youtube\.com|youtu\.be|google\.com|googleusercontent\.com|usercontent\.goog)(\/|:|$)/i.test(origins[i])) {
+        return true;
+      }
+    }
+    try {
+      if (typeof window !== 'undefined' && window.parent === window) {
+        return true;
+      }
+    } catch (_e) {}
+    return false;
+  }
+  const IN_YT_PLAYABLES = detectYouTubePlayablesEnv();
   let ytSystemPaused = false;
   let rafId = null;
   let roulettePausedSpin = false;
